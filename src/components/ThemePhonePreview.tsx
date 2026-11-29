@@ -1,12 +1,15 @@
 import { Camera, Clock, Compass, MessageCircle, Music, Phone, Search, Settings } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { buildThemeAccent, getContrastingTextHex } from '../data/themes';
 import { buildWallpaperCss } from '../data/wallpapers';
 import { GlyphTheme, IconShape } from '../types';
 import { getCssFilterString } from '../utils/iconExport';
+import { loadRemoveWatermark } from '../utils/watermarkStorage';
 
 interface ThemePhonePreviewProps {
   theme: GlyphTheme;
   compact?: boolean;
+  hideWatermark?: boolean;
 }
 
 const SHAPE_RADIUS: Record<IconShape, string> = {
@@ -22,7 +25,22 @@ const SAMPLE_APPS = [
   { name: 'Settings', icon: Settings },
 ];
 
-export function ThemePhonePreview({ theme, compact = false }: ThemePhonePreviewProps) {
+export function ThemePhonePreview({
+  theme,
+  compact = false,
+  hideWatermark,
+}: ThemePhonePreviewProps) {
+  const [storedHideWatermark, setStoredHideWatermark] = useState<boolean>(() =>
+    loadRemoveWatermark()
+  );
+
+  useEffect(() => {
+    const sync = () => setStoredHideWatermark(loadRemoveWatermark());
+    window.addEventListener('glyph-watermark-changed', sync);
+    return () => window.removeEventListener('glyph-watermark-changed', sync);
+  }, []);
+
+  const shouldHideWatermark = hideWatermark ?? storedHideWatermark;
   const accent = buildThemeAccent(theme.accentId, theme.accentHex);
   const wallpaperCss = buildWallpaperCss(theme.wallpaper);
   const { shape, filter, plateColor, rimBorder, padding } = theme.iconStyle;
@@ -118,12 +136,14 @@ export function ThemePhonePreview({ theme, compact = false }: ThemePhonePreviewP
           >
             {theme.widgetType}
           </span>
-          <span
-            style={{ color: widgetMutedColor }}
-            className={compact ? 'text-[8px]' : 'text-[9px]'}
-          >
-            Glyph
-          </span>
+          {!shouldHideWatermark && (
+            <span
+              style={{ color: widgetMutedColor }}
+              className={compact ? 'text-[8px]' : 'text-[9px]'}
+            >
+              Glyph
+            </span>
+          )}
         </div>
 
         <div

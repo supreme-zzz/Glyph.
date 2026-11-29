@@ -22,6 +22,7 @@ import {
 } from '../types';
 import {
   isNativeBridgeAvailable,
+  pinNativeIconWidget,
   pinNativeShortcut,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
@@ -34,6 +35,7 @@ interface BatchPackScreenProps {
   direction: number;
   apps: InstalledApp[];
   themeAccent: ThemeAccent;
+  removeWatermark?: boolean;
   onSaveShortcut: (shortcut: SavedShortcut) => void;
   onMainMenu: () => void;
   onBack: () => void;
@@ -67,6 +69,7 @@ export function BatchPackScreen({
   direction,
   apps,
   themeAccent,
+  removeWatermark = false,
   onSaveShortcut,
   onMainMenu,
   onBack,
@@ -138,12 +141,18 @@ export function BatchPackScreen({
       setQueuePausedNotice(null);
       setAwaitingPinConfirm(true);
 
-      const sent = pinNativeShortcut({
-        packageName: item.app.packageName,
-        label: item.app.name,
-        iconBase64: item.rendered,
-        shape,
-      });
+      const sent = removeWatermark
+        ? pinNativeIconWidget({
+            packageName: item.app.packageName,
+            label: item.app.name,
+            iconBase64: item.rendered,
+          })
+        : pinNativeShortcut({
+            packageName: item.app.packageName,
+            label: item.app.name,
+            iconBase64: item.rendered,
+            shape,
+          });
 
       if (!sent) {
         // Custom/non-installed entry cannot open system pin dialog — pause cleanly for user or skip
@@ -151,7 +160,7 @@ export function BatchPackScreen({
         setQueuePausedNotice(`${item.app.name} is a custom app entry (saved to library).`);
       }
     },
-    [clearQueueTimers, shape]
+    [clearQueueTimers, shape, removeWatermark]
   );
 
   // Listen for real Android confirmation (ShortcutPinReceiver) & host focus regain

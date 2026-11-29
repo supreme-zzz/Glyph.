@@ -19,6 +19,7 @@ import {
   NativeAppUpdateInfo,
   applyNativePendingUpdate,
   isNativeBridgeAvailable,
+  openNativeExternalUrl,
   readNativeAppUpdateInfo,
   triggerNativeUpdateCheck,
 } from '../utils/androidBridge';
@@ -31,10 +32,12 @@ interface SettingsSheetProps {
   themeAccent: ThemeAccent;
   animationStyle: AnimationStyleId;
   animationSpeed: AnimationSpeedId;
+  removeWatermark: boolean;
   onChangeTheme: (id: ThemeAccentId) => void;
   onChangeAnimationStyle: (id: AnimationStyleId) => void;
   onChangeAnimationSpeed: (id: AnimationSpeedId) => void;
   onApplyWallpaper: (preset: WallpaperPreset) => void;
+  onToggleRemoveWatermark: (enabled: boolean) => void;
   onClose: () => void;
 }
 
@@ -44,10 +47,12 @@ export function SettingsSheet({
   themeAccent,
   animationStyle,
   animationSpeed,
+  removeWatermark,
   onChangeTheme,
   onChangeAnimationStyle,
   onChangeAnimationSpeed,
   onApplyWallpaper,
+  onToggleRemoveWatermark,
   onClose,
 }: SettingsSheetProps) {
   const { sheetTransition, durationScale, replayCount } = useMotionSettings();
@@ -70,11 +75,18 @@ export function SettingsSheet({
     if (isNativeAndroid) {
       setUpdateInfo(readNativeAppUpdateInfo());
     }
+    const onUpdateStatus = () => {
+      setUpdateInfo(readNativeAppUpdateInfo());
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    window.addEventListener('glyph-update-status', onUpdateStatus);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('glyph-update-status', onUpdateStatus);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isOpen, isNativeAndroid, onClose]);
 
   useEffect(() => {
@@ -87,7 +99,7 @@ export function SettingsSheet({
     }
     const timer = window.setInterval(() => {
       setUpdateInfo(readNativeAppUpdateInfo());
-    }, 600);
+    }, 500);
     return () => window.clearInterval(timer);
   }, [isOpen, isNativeAndroid, updateInfo?.status]);
 
@@ -421,13 +433,52 @@ export function SettingsSheet({
                 </div>
               </motion.section>
 
+              {/* Watermark Removal Toggle */}
+              <section className="border-t border-white/[0.08] pt-5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={removeWatermark}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onToggleRemoveWatermark(!removeWatermark);
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] px-4 py-3.5 text-left transition-colors hover:border-white/[0.16]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-semibold text-zinc-100">
+                      Remove watermark
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">
+                      Pins icons cleanly without the corner Glyph badge &amp; hides studio marks
+                    </div>
+                  </div>
+                  <div
+                    style={
+                      removeWatermark ? { backgroundColor: themeAccent.hex } : undefined
+                    }
+                    className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                      removeWatermark ? '' : 'bg-white/15'
+                    }`}
+                  >
+                    <div
+                      className={`h-5 w-5 rounded-full transition-transform duration-150 ${
+                        removeWatermark
+                          ? 'translate-x-5 bg-[#0b0b0c]'
+                          : 'translate-x-0 bg-zinc-300'
+                      }`}
+                    />
+                  </div>
+                </button>
+              </section>
+
               {isNativeAndroid && updateInfo && (
                 <section className="border-t border-white/[0.08] pt-5">
-                  <div className="mb-2.5 flex items-center justify-between">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
                     <span className="text-[13px] font-semibold text-zinc-200">
                       App updates
                     </span>
-                    <span className="font-mono text-[11px] text-zinc-400">
+                    <span className="truncate font-mono text-[11px] text-zinc-400">
                       v{updateInfo.versionName} · {updateInfo.activeSha}
                     </span>
                   </div>
@@ -435,7 +486,9 @@ export function SettingsSheet({
                   <div className="rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] p-3.5">
                     <p className="text-[12px] leading-relaxed text-zinc-300">
                       {updateInfo.message ||
-                        'Updates automatically in the background whenever a new release is pushed.'}
+                        (updateInfo.githubRepo
+                          ? `Connected to ${updateInfo.githubRepo}. Tap Check for updates to pull the latest release.`
+                          : 'Updates automatically in the background whenever a new release is pushed.')}
                     </p>
 
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -452,7 +505,7 @@ export function SettingsSheet({
                           }}
                           className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-4 text-[13px] font-bold"
                         >
-                          <RefreshCw className="h-3.5 w-3.5" />
+                          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
                           <span>Reload to apply update</span>
                         </button>
                       ) : (
@@ -470,7 +523,7 @@ export function SettingsSheet({
                           className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.06] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-white/[0.12] disabled:opacity-50"
                         >
                           <RefreshCw
-                            className={`h-3.5 w-3.5 ${
+                            className={`h-3.5 w-3.5 shrink-0 ${
                               updateInfo.status === 'checking' ||
                               updateInfo.status === 'downloading'
                                 ? 'animate-spin'
@@ -488,13 +541,17 @@ export function SettingsSheet({
                       )}
 
                       {updateInfo.apkUrl && (
-                        <a
-                          href={updateInfo.apkUrl}
-                          className="flex h-10 items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.04] px-3.5 text-[12px] font-semibold text-zinc-200 hover:bg-white/[0.1]"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('medium');
+                            openNativeExternalUrl(updateInfo.apkUrl);
+                          }}
+                          className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.04] px-3.5 text-[12px] font-semibold text-zinc-200 hover:bg-white/[0.1]"
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <Download className="h-3.5 w-3.5 shrink-0" />
                           <span>Get latest APK</span>
-                        </a>
+                        </button>
                       )}
                     </div>
                   </div>

@@ -25,6 +25,8 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
                 val mgr = AppWidgetManager.getInstance(context)
                 updateIconWidgets(context, mgr, intArrayOf(appWidgetId))
             }
+            val label = intent.getStringExtra(EXTRA_LABEL) ?: ""
+            GlyphBridge.notifyPinConfirmed(label)
         }
     }
 
@@ -47,21 +49,23 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_ICON_PINNED = "com.glyph.studio.ACTION_ICON_WIDGET_PINNED"
+        const val EXTRA_LABEL = "com.glyph.studio.EXTRA_ICON_WIDGET_LABEL"
         const val PREFS_NAME = "glyph_icon_widgets"
 
         private fun bindPendingToWidgetId(context: Context, appWidgetId: Int) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.contains("pkg_$appWidgetId")) return
+            val targetFile = File(context.filesDir, "icon_widget_$appWidgetId.png")
+            if (prefs.contains("pkg_$appWidgetId") && targetFile.exists()) return
 
             val pendingPkg = prefs.getString("pending_pkg", null)
             if (!pendingPkg.isNullOrBlank()) {
-                prefs.edit().putString("pkg_$appWidgetId", pendingPkg).apply()
+                prefs.edit().putString("pkg_$appWidgetId", pendingPkg).remove("pending_pkg").apply()
             }
 
             val pendingFile = File(context.filesDir, "pending_icon_widget.png")
-            val targetFile = File(context.filesDir, "icon_widget_$appWidgetId.png")
             if (pendingFile.exists() && !targetFile.exists()) {
                 pendingFile.copyTo(targetFile, overwrite = true)
+                pendingFile.delete()
             }
         }
 

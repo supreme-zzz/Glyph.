@@ -242,6 +242,24 @@ class MainActivity : AppCompatActivity() {
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): Boolean {
+                    val host = request.url.host ?: ""
+                    if (host != "appassets.androidplatform.net") {
+                        glyphBridge.openExternalUrl(request.url.toString())
+                        return true
+                    }
+                    return false
+                }
+            }
+
+            setDownloadListener { url, _, _, _, _ ->
+                if (!url.isNullOrBlank()) {
+                    glyphBridge.openExternalUrl(url)
+                }
             }
 
             webChromeClient = object : WebChromeClient() {

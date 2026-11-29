@@ -70,6 +70,15 @@ class GlyphBridge(
                 )
             }
         }
+
+        fun notifyUpdateStateChanged() {
+            companionHandler.post {
+                activeWebViewProvider?.invoke()?.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('glyph-update-status'));",
+                    null
+                )
+            }
+        }
     }
 
     @Volatile
@@ -83,6 +92,9 @@ class GlyphBridge(
 
     @Volatile
     private var apkUpdateUrl: String = ""
+
+    @Volatile
+    private var isUpdateTaskRunning: Boolean = false
 
     private fun drawableToBase64(drawable: Drawable): String {
         val size = 72
@@ -116,37 +128,94 @@ class GlyphBridge(
         return if (otaSha.isNotBlank() && otaIndex.isFile) otaSha else BuildConfig.BUILD_SHA
     }
 
+    private fun openHttpWithRedirects(
+        urlStr: String,
+        connectTimeoutMs: Int = 12000,
+        readTimeoutMs: Int = 20000
+    ): HttpURLConnection {
+        var currentUrl = urlStr
+        var redirects = 0
+        while (redirects < 8) {
+            val url = URL(currentUrl)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                useCaches = false
+                setRequestProperty("User-Agent", "GlyphStudio-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IllegalStateException("Redirect missing location header")
+                }
+                currentUrl = URL(url, location).toString()
+                redirects++
+                continue
+            }
+            return conn
+        }
+        throw IllegalStateException("Too many HTTP redirects")
+    }
+
+    private fun publishUpdateState(status: String, message: String) {
+        updateStatus = status
+        updateMessage = message
+        notifyUpdateStateChanged()
+    }
+
     fun checkForOtaUpdateAsync(silent: Boolean) {
         val repo = BuildConfig.GITHUB_REPO.trim()
         if (repo.isBlank()) {
             if (!silent) {
-                updateStatus = "unavailable"
-                updateMessage = "Built locally (no GitHub repo configured)"
+                publishUpdateState("unavailable", "Built locally (no GitHub repo configured)")
             }
             return
         }
-        if (updateStatus == "checking" || updateStatus == "downloading") return
+        if (isUpdateTaskRunning) return
 
-        updateStatus = "checking"
-        updateMessage = "Checking for updates..."
+        isUpdateTaskRunning = true
+        publishUpdateState("checking", "Checking $repo for updates...")
 
         Thread {
             try {
-                val versionUrl = "https://github.com/$repo/releases/download/latest/version.json?t=${System.currentTimeMillis()}"
-                val conn = (URL(versionUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 12000
-                    instanceFollowRedirects = true
+                val ts = System.currentTimeMillis()
+                val versionUrl = "https://github.com/$repo/releases/download/latest/version.json?t=$ts"
+                val conn = openHttpWithRedirects(versionUrl, 12000, 15000)
+                val code = try {
+                    conn.responseCode
+                } catch (e: Exception) {
+                    conn.disconnect()
+                    throw e
                 }
-                if (conn.responseCode !in 200..299) {
-                    updateStatus = if (silent) "idle" else "error"
-                    updateMessage = if (silent) "" else "No published update found yet"
+
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    if (silent) {
+                        publishUpdateState("idle", "")
+                    } else {
+                        val hint = if (code == 404) {
+                            "Release 'latest' not found on $repo (check Actions built & repo is Public)"
+                        } else {
+                            "Update check failed (HTTP $code)"
+                        }
+                        publishUpdateState("error", hint)
+                    }
                     return@Thread
                 }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
+
+                val body = try {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    conn.disconnect()
+                }
+
                 val meta = JSONObject(body)
                 val remoteSha = meta.optString("sha", "").trim()
-                val remoteVersionName = meta.optString("versionName", "")
+                val remoteVersionName = meta.optString("versionName", "").trim()
                 val minNativeCode = meta.optInt("minNativeCode", 1)
                 val remoteNativeCode = meta.optInt("nativeCode", BuildConfig.VERSION_CODE)
 
@@ -155,34 +224,41 @@ class GlyphBridge(
                 }
 
                 if (remoteSha.isBlank() || remoteSha == activeBundleSha()) {
-                    updateStatus = if (hasPendingReload) "ready" else "up_to_date"
-                    updateMessage = if (hasPendingReload) {
-                        "Update ready — tap Reload to apply"
+                    if (hasPendingReload) {
+                        publishUpdateState("ready", "Update ready — tap Reload to apply")
                     } else {
-                        "Up to date (${BuildConfig.VERSION_NAME})"
+                        publishUpdateState("up_to_date", "Up to date (${BuildConfig.VERSION_NAME} · ${activeBundleSha()})")
                     }
                     return@Thread
                 }
 
                 if (minNativeCode > BuildConfig.VERSION_CODE) {
-                    updateStatus = "apk_required"
-                    updateMessage = "New APK $remoteVersionName ready on GitHub Releases"
                     apkUpdateUrl = "https://github.com/$repo/releases/download/latest/Glyph-Studio.apk"
+                    publishUpdateState(
+                        "apk_required",
+                        "New APK $remoteVersionName is required — tap Get latest APK"
+                    )
                     return@Thread
                 }
 
-                updateStatus = "downloading"
-                updateMessage = "Downloading update ($remoteSha)..."
+                publishUpdateState("downloading", "Downloading update ($remoteSha)...")
 
-                val bundleUrl = "https://github.com/$repo/releases/download/latest/glyph-web-bundle.zip?t=${System.currentTimeMillis()}"
-                val zipConn = (URL(bundleUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                    instanceFollowRedirects = true
+                val bundleUrl = "https://github.com/$repo/releases/download/latest/glyph-web-bundle.zip?t=$ts"
+                val zipConn = openHttpWithRedirects(bundleUrl, 15000, 35000)
+                val zipCode = try {
+                    zipConn.responseCode
+                } catch (e: Exception) {
+                    zipConn.disconnect()
+                    throw e
                 }
-                if (zipConn.responseCode !in 200..299) {
-                    updateStatus = if (silent) "idle" else "error"
-                    updateMessage = if (silent) "" else "Could not download update bundle"
+
+                if (zipCode !in 200..299) {
+                    zipConn.disconnect()
+                    if (silent) {
+                        publishUpdateState("idle", "")
+                    } else {
+                        publishUpdateState("error", "Could not download update bundle (HTTP $zipCode)")
+                    }
                     return@Thread
                 }
 
@@ -191,57 +267,78 @@ class GlyphBridge(
                 stagingDir.mkdirs()
                 val stagingCanonical = stagingDir.canonicalPath
 
-                ZipInputStream(BufferedInputStream(zipConn.inputStream)).use { zis ->
-                    var entry = zis.nextEntry
-                    val buffer = ByteArray(8192)
-                    while (entry != null) {
-                        val outFile = File(stagingDir, entry.name)
-                        if (!outFile.canonicalPath.startsWith(stagingCanonical + File.separator)) {
-                            throw SecurityException("Invalid zip entry")
-                        }
-                        if (entry.isDirectory) {
-                            outFile.mkdirs()
-                        } else {
-                            outFile.parentFile?.mkdirs()
-                            FileOutputStream(outFile).use { fos ->
-                                var count = zis.read(buffer)
-                                while (count != -1) {
-                                    fos.write(buffer, 0, count)
-                                    count = zis.read(buffer)
+                try {
+                    ZipInputStream(BufferedInputStream(zipConn.inputStream)).use { zis ->
+                        var entry = zis.nextEntry
+                        val buffer = ByteArray(8192)
+                        while (entry != null) {
+                            val cleanName = entry.name
+                                .replace('\\', '/')
+                                .removePrefix("./")
+                                .trimStart('/')
+                            if (cleanName.isNotEmpty() && cleanName != ".") {
+                                val outFile = File(stagingDir, cleanName)
+                                val outCanonical = outFile.canonicalPath
+                                if (outCanonical != stagingCanonical &&
+                                    !outCanonical.startsWith(stagingCanonical + File.separator)
+                                ) {
+                                    throw SecurityException("Invalid zip entry: $cleanName")
+                                }
+                                if (entry.isDirectory) {
+                                    outFile.mkdirs()
+                                } else {
+                                    outFile.parentFile?.mkdirs()
+                                    FileOutputStream(outFile).use { fos ->
+                                        var count = zis.read(buffer)
+                                        while (count != -1) {
+                                            fos.write(buffer, 0, count)
+                                            count = zis.read(buffer)
+                                        }
+                                    }
                                 }
                             }
+                            zis.closeEntry()
+                            entry = zis.nextEntry
                         }
-                        zis.closeEntry()
-                        entry = zis.nextEntry
                     }
+                } finally {
+                    zipConn.disconnect()
                 }
 
                 if (!File(stagingDir, "index.html").isFile) {
                     stagingDir.deleteRecursively()
-                    updateStatus = "error"
-                    updateMessage = "Update bundle missing index.html"
+                    publishUpdateState("error", "Update bundle missing index.html")
                     return@Thread
                 }
 
                 val liveOtaDir = File(context.filesDir, "web_ota")
                 val backupDir = File(context.filesDir, "web_ota_backup")
                 if (backupDir.exists()) backupDir.deleteRecursively()
-                if (liveOtaDir.exists()) liveOtaDir.renameTo(backupDir)
+                if (liveOtaDir.exists() && !liveOtaDir.renameTo(backupDir)) {
+                    liveOtaDir.deleteRecursively()
+                }
                 if (!stagingDir.renameTo(liveOtaDir)) {
-                    if (backupDir.exists()) backupDir.renameTo(liveOtaDir)
-                    updateStatus = "error"
-                    updateMessage = "Could not apply update"
-                    return@Thread
+                    val copied = stagingDir.copyRecursively(liveOtaDir, overwrite = true)
+                    stagingDir.deleteRecursively()
+                    if (!copied) {
+                        if (backupDir.exists()) backupDir.renameTo(liveOtaDir)
+                        publishUpdateState("error", "Could not install update files")
+                        return@Thread
+                    }
                 }
                 if (backupDir.exists()) backupDir.deleteRecursively()
 
                 updatePrefs.edit().putString("ota_sha", remoteSha).apply()
                 hasPendingReload = true
-                updateStatus = "ready"
-                updateMessage = "Update $remoteSha downloaded — tap Reload"
+                publishUpdateState("ready", "Update $remoteSha ready — tap Reload to apply")
             } catch (e: Exception) {
-                updateStatus = if (silent) "idle" else "error"
-                updateMessage = if (silent) "" else (e.message ?: "Update check failed")
+                if (silent) {
+                    publishUpdateState("idle", "")
+                } else {
+                    publishUpdateState("error", e.message ?: "Update check failed")
+                }
+            } finally {
+                isUpdateTaskRunning = false
             }
         }.start()
     }
@@ -268,15 +365,30 @@ class GlyphBridge(
 
     @JavascriptInterface
     fun applyPendingUpdate(): Boolean {
+        hasPendingReload = false
+        publishUpdateState("up_to_date", "Updated to ${activeBundleSha()}!")
         mainHandler.post {
             webViewProvider()?.apply {
                 clearCache(true)
-                reload()
+                loadUrl("https://appassets.androidplatform.net/index.html?ota=${System.currentTimeMillis()}")
             }
         }
-        hasPendingReload = false
-        updateStatus = "up_to_date"
-        updateMessage = "Updated!"
+        return true
+    }
+
+    @JavascriptInterface
+    fun openExternalUrl(url: String): Boolean {
+        if (url.isBlank()) return false
+        mainHandler.post {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                Toast.makeText(context, "Could not open link in browser", Toast.LENGTH_SHORT).show()
+            }
+        }
         return true
     }
 
@@ -467,6 +579,7 @@ class GlyphBridge(
 
             val json = JSONObject(payloadJson)
             val pkg = json.getString("packageName")
+            val label = json.optString("label", "App").ifBlank { "App" }
             val rawIcon = json.getString("iconBase64")
             val b64 = if (rawIcon.contains("base64,")) rawIcon.substringAfter("base64,") else rawIcon
             val bytes = Base64.decode(b64, Base64.DEFAULT)
@@ -486,6 +599,7 @@ class GlyphBridge(
             val provider = ComponentName(context, GlyphIconWidgetProvider::class.java)
             val pinnedIntent = Intent(context, GlyphIconWidgetProvider::class.java).apply {
                 action = GlyphIconWidgetProvider.ACTION_ICON_PINNED
+                putExtra(GlyphIconWidgetProvider.EXTRA_LABEL, label)
             }
             val mutabilityFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PendingIntent.FLAG_MUTABLE

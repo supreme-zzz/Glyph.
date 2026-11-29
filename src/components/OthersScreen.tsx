@@ -11,7 +11,7 @@ import {
   StylePreset,
   ThemeAccent,
 } from '../types';
-import { pinNativeShortcut } from '../utils/androidBridge';
+import { pinNativeIconWidget, pinNativeShortcut } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { renderCustomizedIconDataUrl } from '../utils/iconExport';
 import { useMotionSettings } from '../context/MotionSettingsContext';
@@ -35,6 +35,7 @@ interface OthersScreenProps {
   styleConfig: IconStyleConfig;
   themeAccent: ThemeAccent;
   activeWallpaper: WallpaperPreset;
+  removeWatermark?: boolean;
   onNameChange: (name: string) => void;
   onStyleChange: (next: IconStyleConfig) => void;
   onSaveShortcut: (shortcut: SavedShortcut) => void;
@@ -66,6 +67,7 @@ export function OthersScreen({
   styleConfig,
   themeAccent,
   activeWallpaper,
+  removeWatermark = false,
   onNameChange,
   onStyleChange,
   onSaveShortcut,
@@ -125,12 +127,18 @@ export function OthersScreen({
         displayName[0] || 'G'
       );
 
-      const pinned = pinNativeShortcut({
-        packageName: selectedApp.packageName,
-        label: displayName,
-        iconBase64: dataUrl,
-        shape: styleConfig.shape,
-      });
+      const pinned = removeWatermark
+        ? pinNativeIconWidget({
+            packageName: selectedApp.packageName,
+            label: displayName,
+            iconBase64: dataUrl,
+          })
+        : pinNativeShortcut({
+            packageName: selectedApp.packageName,
+            label: displayName,
+            iconBase64: dataUrl,
+            shape: styleConfig.shape,
+          });
 
       setExportedDataUrl(dataUrl);
       setPinnedNatively(pinned);
@@ -506,6 +514,7 @@ export function OthersScreen({
         imageSrc={croppedImageSrc}
         exportedDataUrl={exportedDataUrl}
         pinnedNatively={pinnedNatively}
+        removeWatermark={removeWatermark}
         styleConfig={styleConfig}
         themeAccent={themeAccent}
         shortcutName={name}

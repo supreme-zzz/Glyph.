@@ -7,6 +7,7 @@ import {
   isNativeBridgeAvailable,
   openNativeAppSettings,
   pinNativeIconWidget,
+  pinNativeShortcut,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
@@ -17,6 +18,7 @@ interface ShortcutCreatedSheetProps {
   imageSrc: string | null;
   exportedDataUrl: string | null;
   pinnedNatively: boolean;
+  removeWatermark?: boolean;
   styleConfig: IconStyleConfig;
   themeAccent: ThemeAccent;
   shortcutName: string;
@@ -37,6 +39,7 @@ export function ShortcutCreatedSheet({
   imageSrc,
   exportedDataUrl,
   pinnedNatively,
+  removeWatermark = false,
   styleConfig,
   themeAccent,
   shortcutName,
@@ -120,7 +123,9 @@ export function ShortcutCreatedSheet({
                 />
                 <span>
                   {pinnedNatively
-                    ? 'Pinned to Android launcher'
+                    ? removeWatermark
+                      ? 'Pinned watermark-free to launcher'
+                      : 'Pinned to Android launcher'
                     : 'Saved to Recent shortcuts'}
                 </span>
               </div>
@@ -144,16 +149,29 @@ export function ShortcutCreatedSheet({
                       triggerHaptic('medium');
                       const iconSrc = exportedDataUrl || imageSrc;
                       if (!iconSrc) return;
-                      pinNativeIconWidget({
-                        packageName: selectedApp.packageName,
-                        label: displayName,
-                        iconBase64: iconSrc,
-                      });
+                      if (removeWatermark) {
+                        pinNativeShortcut({
+                          packageName: selectedApp.packageName,
+                          label: displayName,
+                          iconBase64: iconSrc,
+                          shape: styleConfig.shape,
+                        });
+                      } else {
+                        pinNativeIconWidget({
+                          packageName: selectedApp.packageName,
+                          label: displayName,
+                          iconBase64: iconSrc,
+                        });
+                      }
                     }}
                     className="flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c]"
                   >
                     <LayoutGrid className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
-                    <span>Pin as 1×1 Widget (no badge)</span>
+                    <span>
+                      {removeWatermark
+                        ? 'Pin as standard shortcut'
+                        : 'Pin as 1×1 Widget (no watermark)'}
+                    </span>
                   </button>
                   <button
                     type="button"

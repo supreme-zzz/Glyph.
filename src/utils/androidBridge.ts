@@ -10,6 +10,7 @@ interface AndroidBridgeInterface {
   getAppUpdateInfo?: () => string;
   checkAndInstallUpdate?: () => boolean | void;
   applyPendingUpdate?: () => boolean | void;
+  openExternalUrl?: (url: string) => boolean | void;
 }
 
 export interface NativeAppUpdateInfo {
@@ -37,7 +38,12 @@ function getAndroidBridge(): AndroidBridgeInterface | undefined {
 
 export function isNativeBridgeAvailable(): boolean {
   const bridge = getAndroidBridge();
-  return Boolean(bridge?.getInstalledApps || bridge?.pinShortcut || bridge?.pinWidget);
+  return Boolean(
+    bridge?.getInstalledApps ||
+      bridge?.pinShortcut ||
+      bridge?.pinWidget ||
+      bridge?.getAppUpdateInfo
+  );
 }
 
 function normalizeIconDataUrl(item: NativeAppPayload): string | undefined {
@@ -198,6 +204,19 @@ export function applyNativePendingUpdate(): boolean {
     const bridge = getAndroidBridge();
     if (typeof bridge?.applyPendingUpdate === 'function') {
       bridge.applyPendingUpdate();
+      return true;
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return false;
+}
+
+export function openNativeExternalUrl(url: string): boolean {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.openExternalUrl === 'function') {
+      bridge.openExternalUrl(url);
       return true;
     }
   } catch {

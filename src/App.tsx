@@ -73,6 +73,7 @@ import {
   loadSavedWidgets,
   saveWidgetToLibrary,
 } from './utils/widgetsStorage';
+import { loadRemoveWatermark, saveRemoveWatermark } from './utils/watermarkStorage';
 
 const WALLPAPER_STORAGE_KEY = 'glyph_wallpaper_id_v1';
 const UI_LOOK_PRESET_KEY = 'glyph_ui_look_pure_void_v1';
@@ -149,6 +150,9 @@ export default function App() {
     loadSavedWallpaper()
   );
   const [activeThemeName, setActiveThemeName] = useState<string | undefined>(undefined);
+  const [removeWatermark, setRemoveWatermark] = useState<boolean>(() =>
+    loadRemoveWatermark()
+  );
 
   const [hasScanned, setHasScanned] = useState(false);
   const [customApps, setCustomApps] = useState<InstalledApp[]>([]);
@@ -305,6 +309,11 @@ export default function App() {
     setAnimationSpeed(nextId);
     saveAnimationSpeed(nextId);
     setReplayCount((c) => c + 1);
+  }, []);
+
+  const handleToggleRemoveWatermark = useCallback((enabled: boolean) => {
+    setRemoveWatermark(enabled);
+    saveRemoveWatermark(enabled);
   }, []);
 
   const handleApplyWallpaper = useCallback((preset: WallpaperPreset) => {
@@ -514,6 +523,7 @@ export default function App() {
                   <WelcomeSplash
                     key="welcome-splash"
                     themeAccent={themeAccent}
+                    hideWatermark={removeWatermark}
                     onFinish={() => setShowSplash(false)}
                   />
                 )}
@@ -571,6 +581,7 @@ export default function App() {
                     direction={direction}
                     apps={batchApps}
                     themeAccent={themeAccent}
+                    removeWatermark={removeWatermark}
                     onSaveShortcut={handleSaveShortcut}
                     onMainMenu={goMainMenu}
                     onBack={() => {
@@ -632,6 +643,7 @@ export default function App() {
                     styleConfig={styleConfig}
                     themeAccent={themeAccent}
                     activeWallpaper={activeWallpaper}
+                    removeWatermark={removeWatermark}
                     onNameChange={setShortcutName}
                     onStyleChange={setStyleConfig}
                     onSaveShortcut={handleSaveShortcut}
@@ -766,10 +778,12 @@ export default function App() {
                 themeAccent={themeAccent}
                 animationStyle={animationStyle}
                 animationSpeed={animationSpeed}
+                removeWatermark={removeWatermark}
                 onChangeTheme={handleChangeTheme}
                 onChangeAnimationStyle={handleChangeAnimationStyle}
                 onChangeAnimationSpeed={handleChangeAnimationSpeed}
                 onApplyWallpaper={handleApplyWallpaper}
+                onToggleRemoveWatermark={handleToggleRemoveWatermark}
                 onClose={() => setIsSettingsOpen(false)}
               />
             </div>
