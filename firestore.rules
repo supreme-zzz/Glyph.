@@ -1,0 +1,256 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidPhotoUrl(val) {
+      return val is string && val.size() <= 260000 && (
+        val == '' ||
+        val.matches('^data:image\\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isValidCommunityTheme(data) {
+      return data.keys().hasAll([
+        'authorId',
+        'authorName',
+        'name',
+        'description',
+        'vibe',
+        'visibility',
+        'wallpaperMode',
+        'wallpaperPresetId',
+        'wallpaperBaseHex',
+        'wallpaperGlow1Hex',
+        'wallpaperGlow2Hex',
+        'wallpaperPhotoDataUrl',
+        'accentId',
+        'accentHex',
+        'animationStyle',
+        'animationSpeed',
+        'iconShape',
+        'iconFilter',
+        'iconPlateColor',
+        'iconRimBorder',
+        'iconPadding',
+        'widgetSurface',
+        'widgetFont',
+        'widgetCorners',
+        'widgetType',
+        'widgetQuote',
+        'likesCount',
+        'installsCount',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'authorId',
+        'authorName',
+        'name',
+        'description',
+        'vibe',
+        'visibility',
+        'wallpaperMode',
+        'wallpaperPresetId',
+        'wallpaperBaseHex',
+        'wallpaperGlow1Hex',
+        'wallpaperGlow2Hex',
+        'wallpaperPhotoDataUrl',
+        'accentId',
+        'accentHex',
+        'animationStyle',
+        'animationSpeed',
+        'iconShape',
+        'iconFilter',
+        'iconPlateColor',
+        'iconRimBorder',
+        'iconPadding',
+        'widgetSurface',
+        'widgetFont',
+        'widgetCorners',
+        'widgetType',
+        'widgetQuote',
+        'likesCount',
+        'installsCount',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.authorId) &&
+      data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 48 &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+      data.description is string && data.description.size() <= 160 &&
+      data.vibe in ['minimal', 'neon', 'editorial', 'nature', 'pastel', 'mono'] &&
+      data.visibility == 'public' &&
+      data.wallpaperMode in ['preset', 'mesh', 'photo'] &&
+      data.wallpaperPresetId is string && data.wallpaperPresetId.size() <= 48 &&
+      isHexColor(data.wallpaperBaseHex) &&
+      isHexColor(data.wallpaperGlow1Hex) &&
+      isHexColor(data.wallpaperGlow2Hex) &&
+      isValidPhotoUrl(data.wallpaperPhotoDataUrl) &&
+      data.accentId in ['mono', 'cobalt', 'emerald', 'violet', 'amber', 'rose', 'custom'] &&
+      isHexColor(data.accentHex) &&
+      data.animationStyle in ['slide', 'bounce', 'zoom', 'orbit', 'minimal'] &&
+      data.animationSpeed in ['slow', 'normal', 'fast', 'turbo'] &&
+      data.iconShape in ['squircle', 'circle', 'square'] &&
+      data.iconFilter in ['original', 'bw', 'contrast', 'invert'] &&
+      isHexColor(data.iconPlateColor) &&
+      data.iconRimBorder is bool &&
+      data.iconPadding is number && data.iconPadding >= 0 && data.iconPadding <= 28 &&
+      data.widgetSurface in ['matte', 'oled', 'chalk', 'accent', 'wallpaper'] &&
+      data.widgetFont in ['rounded', 'serif', 'mono'] &&
+      data.widgetCorners in ['squircle', 'pill', 'square'] &&
+      data.widgetType in ['clock', 'note', 'battery', 'countdown', 'calendar'] &&
+      data.widgetQuote is string && data.widgetQuote.size() <= 48 &&
+      data.likesCount is int && data.likesCount >= 0 &&
+      data.installsCount is int && data.installsCount >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidThemeLike(data) {
+      return data.keys().hasAll(['userId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'createdAt']) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    match /communityThemes/{themeId} {
+      // Pillar 8: Evaluate resource.data explicitly for both get and list
+      allow get, list: if existing().visibility == 'public' ||
+        (isSignedIn() && existing().authorId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(themeId) &&
+        isValidCommunityTheme(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().likesCount == 0 &&
+        incoming().installsCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(themeId) &&
+        isValidCommunityTheme(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Owner updates theme customization fields
+          (
+            existing().authorId == request.auth.uid &&
+            incoming().likesCount == existing().likesCount &&
+            incoming().installsCount == existing().installsCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName',
+              'name',
+              'description',
+              'vibe',
+              'wallpaperMode',
+              'wallpaperPresetId',
+              'wallpaperBaseHex',
+              'wallpaperGlow1Hex',
+              'wallpaperGlow2Hex',
+              'wallpaperPhotoDataUrl',
+              'accentId',
+              'accentHex',
+              'animationStyle',
+              'animationSpeed',
+              'iconShape',
+              'iconFilter',
+              'iconPlateColor',
+              'iconRimBorder',
+              'iconPadding',
+              'widgetSurface',
+              'widgetFont',
+              'widgetCorners',
+              'widgetType',
+              'widgetQuote',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Atomic Like (+1 coupled with /likes/{uid} creation)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+            incoming().likesCount == existing().likesCount + 1 &&
+            !exists(/databases/$(database)/documents/communityThemes/$(themeId)/likes/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/communityThemes/$(themeId)/likes/$(request.auth.uid))
+          ) ||
+          // Action 3: Atomic Unlike (-1 coupled with /likes/{uid} deletion)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+            existing().likesCount > 0 &&
+            incoming().likesCount == existing().likesCount - 1 &&
+            exists(/databases/$(database)/documents/communityThemes/$(themeId)/likes/$(request.auth.uid)) &&
+            !existsAfter(/databases/$(database)/documents/communityThemes/$(themeId)/likes/$(request.auth.uid))
+          ) ||
+          // Action 4: Increment installs when applying a community theme
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['installsCount', 'updatedAt']) &&
+            incoming().installsCount == existing().installsCount + 1
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(themeId) &&
+        existing().authorId == request.auth.uid;
+
+      match /likes/{likeUserId} {
+        allow get: if isSignedIn() &&
+          isValidId(themeId) &&
+          isValidId(likeUserId) &&
+          request.auth.uid == likeUserId;
+
+        allow list: if isSignedIn() &&
+          existing().userId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(themeId) &&
+          isValidId(likeUserId) &&
+          request.auth.uid == likeUserId &&
+          isValidThemeLike(incoming()) &&
+          exists(/databases/$(database)/documents/communityThemes/$(themeId)) &&
+          getAfter(/databases/$(database)/documents/communityThemes/$(themeId)).data.likesCount ==
+            get(/databases/$(database)/documents/communityThemes/$(themeId)).data.likesCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerified() &&
+          isValidId(themeId) &&
+          isValidId(likeUserId) &&
+          request.auth.uid == likeUserId &&
+          exists(/databases/$(database)/documents/communityThemes/$(themeId)) &&
+          getAfter(/databases/$(database)/documents/communityThemes/$(themeId)).data.likesCount ==
+            get(/databases/$(database)/documents/communityThemes/$(themeId)).data.likesCount - 1;
+      }
+    }
+  }
+}

@@ -1,0 +1,326 @@
+package com.fluix.launcher
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.webkit.WebViewAssetLoader
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.URLConnection
+import kotlin.math.max
+
+class MainActivity : AppCompatActivity() {
+
+    private var webView: WebView? = null
+    private lateinit var launcherBridge: LauncherBridge
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val pickImageLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = filePathCallback
+        filePathCallback = null
+        if (result.resultCode != Activity.RESULT_OK || callback == null) {
+            callback?.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+
+        val uri = result.data?.data
+        if (uri == null) {
+            callback.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+
+        Thread {
+            val safeUri = normalizeImageUriIfNeeded(uri)
+            runOnUiThread {
+                callback.onReceiveValue(arrayOf(safeUri))
+            }
+        }.start()
+    }
+
+    private fun getDisplayName(uri: Uri): String {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) ?: "" else ""
+                } else ""
+            } ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun guessMimeType(path: String): String {
+        return when (path.substringAfterLast('.', "").lowercase()) {
+            "html" -> "text/html"
+            "js", "mjs" -> "application/javascript"
+            "css" -> "text/css"
+            "json", "webmanifest" -> "application/json"
+            "svg" -> "image/svg+xml"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "ico" -> "image/x-icon"
+            "woff2" -> "font/woff2"
+            "woff" -> "font/woff"
+            "wasm" -> "application/wasm"
+            else -> URLConnection.guessContentTypeFromName(path) ?: "application/octet-stream"
+        }
+    }
+
+    private fun normalizeImageUriIfNeeded(uri: Uri): Uri {
+        return try {
+            val mime = (contentResolver.getType(uri) ?: "").lowercase()
+            val name = getDisplayName(uri).lowercase()
+
+            if (mime == "image/svg+xml" || name.endsWith(".svg")) {
+                return uri
+            }
+
+            val needsFormatConvert = mime.contains("heic") ||
+                mime.contains("heif") ||
+                mime.contains("tiff") ||
+                mime.contains("bmp") ||
+                mime.contains("x-icon") ||
+                mime.contains("vnd.microsoft.icon") ||
+                mime.contains("avif") ||
+                mime == "application/octet-stream" ||
+                mime.isBlank() ||
+                name.endsWith(".heic") ||
+                name.endsWith(".heif") ||
+                name.endsWith(".tiff") ||
+                name.endsWith(".tif") ||
+                name.endsWith(".bmp") ||
+                name.endsWith(".ico") ||
+                name.endsWith(".avif") ||
+                name.endsWith(".dng")
+
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val rawW = boundsOpts.outWidth
+            val rawH = boundsOpts.outHeight
+            val isOversized = rawW > 1024 || rawH > 1024
+
+            if (!needsFormatConvert && !isOversized && rawW > 0 && rawH > 0) {
+                return uri
+            }
+
+            val decodedBitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val source = ImageDecoder.createSource(contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val maxEdge = max(w, h)
+                    if (maxEdge > 1024 && w > 0 && h > 0) {
+                        val scale = 1024f / maxEdge.toFloat()
+                        decoder.setTargetSize(
+                            max(1, (w * scale).toInt()),
+                            max(1, (h * scale).toInt())
+                        )
+                    }
+                }
+            } else {
+                var sample = 1
+                if (rawW > 1024 || rawH > 1024) {
+                    while ((rawW / sample) > 1024 || (rawH / sample) > 1024) {
+                        sample *= 2
+                    }
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                }
+            }
+
+            if (decodedBitmap == null) return uri
+
+            val outDir = File(cacheDir, "picked_images").apply { mkdirs() }
+            outDir.listFiles()?.forEach { old ->
+                if (System.currentTimeMillis() - old.lastModified() > 30 * 60 * 1000L) {
+                    old.delete()
+                }
+            }
+
+            val outFile = File(outDir, "picked_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { fos ->
+                decodedBitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            }
+            decodedBitmap.recycle()
+
+            FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
+        } catch (_: Exception) {
+            uri
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+
+        val assetsHandler = WebViewAssetLoader.AssetsPathHandler(this)
+        val otaRoot = File(filesDir, "web_ota")
+        val otaHandler = WebViewAssetLoader.PathHandler { path ->
+            try {
+                val rel = path.trimStart('/').ifEmpty { "index.html" }
+                val candidate = File(otaRoot, rel)
+                val rootCanonical = otaRoot.canonicalPath
+                if (candidate.canonicalPath.startsWith(rootCanonical + File.separator) && candidate.isFile) {
+                    return@PathHandler WebResourceResponse(
+                        guessMimeType(rel),
+                        "UTF-8",
+                        FileInputStream(candidate)
+                    )
+                }
+            } catch (_: Exception) {
+                // Fall back to APK assets
+            }
+            assetsHandler.handle(path)
+        }
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .setDomain("appassets.androidplatform.net")
+            .addPathHandler("/", otaHandler)
+            .build()
+
+        launcherBridge = LauncherBridge(this) { webView }
+
+        val wv = WebView(this).apply {
+            setBackgroundColor(0xFF000000.toInt())
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                allowFileAccess = false
+                allowContentAccess = true
+                mediaPlaybackRequiresUserGesture = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            }
+
+            addJavascriptInterface(launcherBridge, "FluixLauncher")
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): WebResourceResponse? {
+                    if (request.url.host == "appassets.androidplatform.net") {
+                        return assetLoader.shouldInterceptRequest(request.url)
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    this@MainActivity.filePathCallback = filePathCallback
+                    return try {
+                        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "*/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            putExtra(
+                                Intent.EXTRA_MIME_TYPES,
+                                arrayOf(
+                                    "image/*",
+                                    "image/heic",
+                                    "image/heif",
+                                    "image/webp",
+                                    "image/avif",
+                                    "image/svg+xml",
+                                    "image/x-icon",
+                                    "image/vnd.microsoft.icon",
+                                    "image/bmp",
+                                    "image/tiff"
+                                )
+                            )
+                        }
+                        pickImageLauncher.launch(Intent.createChooser(intent, "Select icon or photo"))
+                        true
+                    } catch (_: Exception) {
+                        this@MainActivity.filePathCallback = null
+                        false
+                    }
+                }
+            }
+        }
+
+        webView = wv
+        setContentView(wv)
+        wv.loadUrl("https://appassets.androidplatform.net/index.html")
+
+        Handler(Looper.getMainLooper()).postDelayed({
+            launcherBridge.checkForOtaUpdateAsync(silent = true)
+        }, 3000L)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView?.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('launcher:back'));",
+                    null
+                )
+            }
+        })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            webView?.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('launcher:home'));",
+                null
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView?.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('launcher:resume'));",
+            null
+        )
+    }
+
+    override fun onDestroy() {
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        super.onDestroy()
+    }
+}

@@ -1,0 +1,120 @@
+package com.glyph.studio
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.RemoteViews
+import java.io.File
+
+class GlyphIconWidgetProvider : AppWidgetProvider() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_ICON_PINNED) {
+            val appWidgetId = intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                bindPendingToWidgetId(context, appWidgetId)
+                val mgr = AppWidgetManager.getInstance(context)
+                updateIconWidgets(context, mgr, intArrayOf(appWidgetId))
+            }
+        }
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        updateIconWidgets(context, appWidgetManager, appWidgetIds)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        for (id in appWidgetIds) {
+            prefs.remove("pkg_$id")
+            File(context.filesDir, "icon_widget_$id.png").delete()
+        }
+        prefs.apply()
+    }
+
+    companion object {
+        const val ACTION_ICON_PINNED = "com.glyph.studio.ACTION_ICON_WIDGET_PINNED"
+        const val PREFS_NAME = "glyph_icon_widgets"
+
+        private fun bindPendingToWidgetId(context: Context, appWidgetId: Int) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.contains("pkg_$appWidgetId")) return
+
+            val pendingPkg = prefs.getString("pending_pkg", null)
+            if (!pendingPkg.isNullOrBlank()) {
+                prefs.edit().putString("pkg_$appWidgetId", pendingPkg).apply()
+            }
+
+            val pendingFile = File(context.filesDir, "pending_icon_widget.png")
+            val targetFile = File(context.filesDir, "icon_widget_$appWidgetId.png")
+            if (pendingFile.exists() && !targetFile.exists()) {
+                pendingFile.copyTo(targetFile, overwrite = true)
+            }
+        }
+
+        private fun loadWidgetBitmap(context: Context, appWidgetId: Int): Bitmap? {
+            return try {
+                val specific = File(context.filesDir, "icon_widget_$appWidgetId.png")
+                val fallback = File(context.filesDir, "pending_icon_widget.png")
+                val file = if (specific.exists()) specific else fallback
+                if (!file.exists()) return null
+                BitmapFactory.decodeFile(file.absolutePath)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun updateIconWidgets(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray
+        ) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            for (appWidgetId in appWidgetIds) {
+                bindPendingToWidgetId(context, appWidgetId)
+
+                val pkg = prefs.getString("pkg_$appWidgetId", null)
+                    ?: prefs.getString("pending_pkg", null)
+
+                val launchIntent = if (!pkg.isNullOrBlank()) {
+                    Intent(context, LauncherProxyActivity::class.java).apply {
+                        action = Intent.ACTION_VIEW
+                        data = Uri.parse("glyph://launch?pkg=${Uri.encode(pkg)}")
+                        putExtra(LauncherProxyActivity.EXTRA_TARGET_PACKAGE, pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    }
+                } else {
+                    Intent(context, MainActivity::class.java)
+                }
+
+                val pendingIntent = PendingIntent.getActivity(
+                    context,
+                    appWidgetId,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+
+                val views = RemoteViews(context.packageName, R.layout.glyph_widget_layout)
+                val bitmap = loadWidgetBitmap(context, appWidgetId)
+                if (bitmap != null) {
+                    views.setImageViewBitmap(R.id.glyph_widget_image, bitmap)
+                }
+                views.setOnClickPendingIntent(R.id.glyph_widget_image, pendingIntent)
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            }
+        }
+    }
+}

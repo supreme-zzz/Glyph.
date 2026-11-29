@@ -1,0 +1,317 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "SF Pro Rounded", ui-rounded, "Nunito", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    background-color: #000000;
+    color: #ffffff;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@keyframes floatSlow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(72px, -42px, 0) scale(1.12);
+  }
+}
+
+@keyframes floatSlowReverse {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-68px, 46px, 0) scale(0.9);
+  }
+}
+
+@keyframes bouncePulseA {
+  0%,
+  100% {
+    transform: translate3d(-14px, 14px, 0) scale(0.82);
+  }
+  50% {
+    transform: translate3d(62px, -54px, 0) scale(1.26);
+  }
+}
+
+@keyframes bouncePulseB {
+  0%,
+  100% {
+    transform: translate3d(14px, -14px, 0) scale(1.2);
+  }
+  50% {
+    transform: translate3d(-62px, 54px, 0) scale(0.8);
+  }
+}
+
+@keyframes zoomBreatheA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.68);
+  }
+  50% {
+    transform: translate3d(24px, 24px, 0) scale(1.42);
+  }
+}
+
+@keyframes zoomBreatheB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.36);
+  }
+  50% {
+    transform: translate3d(-24px, -24px, 0) scale(0.7);
+  }
+}
+
+@keyframes orbitSpin {
+  0% {
+    transform: rotate(0deg) translate3d(76px, 0, 0) rotate(0deg) scale(0.95);
+  }
+  50% {
+    transform: rotate(180deg) translate3d(76px, 0, 0) rotate(-180deg) scale(1.18);
+  }
+  100% {
+    transform: rotate(360deg) translate3d(76px, 0, 0) rotate(-360deg) scale(0.95);
+  }
+}
+
+@keyframes orbitRingSpin {
+  0% {
+    transform: rotate(0deg) scale(0.96);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.08);
+  }
+  100% {
+    transform: rotate(360deg) scale(0.96);
+  }
+}
+
+@keyframes iconFloat {
+  0%,
+  100% {
+    transform: translate3d(0, -7px, 0);
+  }
+  50% {
+    transform: translate3d(0, 7px, 0);
+  }
+}
+
+@keyframes particleDriftA {
+  0%,
+  100% {
+    transform: translate3d(0, 12px, 0) scale(0.85);
+    opacity: 0.14;
+  }
+  50% {
+    transform: translate3d(14px, -38px, 0) scale(1.15);
+    opacity: 0.52;
+  }
+}
+
+@keyframes particleDriftB {
+  0%,
+  100% {
+    transform: translate3d(0, -10px, 0) scale(1.05);
+    opacity: 0.18;
+  }
+  50% {
+    transform: translate3d(-16px, -46px, 0) scale(0.8);
+    opacity: 0.44;
+  }
+}
+
+@keyframes lightRaySweep {
+  0%,
+  100% {
+    transform: translate3d(-24px, -12px, 0) rotate(-26deg) scaleY(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: translate3d(28px, 10px, 0) rotate(-23deg) scaleY(1.06);
+    opacity: 0.62;
+  }
+}
+
+@keyframes rippleExpand {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.34;
+  }
+  70% {
+    opacity: 0.12;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes buttonShine {
+  0% {
+    transform: translate3d(-170%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  44% {
+    transform: translate3d(280%, 0, 0) skewX(-24deg);
+    opacity: 1;
+  }
+  48%,
+  100% {
+    transform: translate3d(280%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.animate-blob-slow {
+  animation: floatSlow 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-blob-reverse {
+  animation: floatSlowReverse 8.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-blob-bounce-a {
+  animation: bouncePulseA 4.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+.animate-blob-bounce-b {
+  animation: bouncePulseB 5s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+.animate-blob-zoom-a {
+  animation: zoomBreatheA 5.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-blob-zoom-b {
+  animation: zoomBreatheB 5.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-blob-orbit {
+  animation: orbitSpin 6.4s linear infinite;
+  will-change: transform;
+}
+
+.animate-ring-orbit {
+  animation: orbitRingSpin 5.6s linear infinite;
+  will-change: transform;
+}
+
+.animate-icon-float {
+  animation: iconFloat 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-particle-a {
+  animation: particleDriftA 9.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-particle-b {
+  animation: particleDriftB 11.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ray-drift {
+  animation: lightRaySweep 14s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ripple-pulse {
+  animation: rippleExpand 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-button-shine {
+  animation: buttonShine 3.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-blob-slow,
+  .animate-blob-reverse,
+  .animate-blob-bounce-a,
+  .animate-blob-bounce-b,
+  .animate-blob-zoom-a,
+  .animate-blob-zoom-b,
+  .animate-blob-orbit,
+  .animate-ring-orbit,
+  .animate-icon-float,
+  .animate-particle-a,
+  .animate-particle-b,
+  .animate-ray-drift,
+  .animate-ripple-pulse,
+  .animate-button-shine {
+    animation: none;
+  }
+}
+
+input[type='range'].glyph-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+}
+
+input[type='range'].glyph-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #0b0b0c;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.12s ease-out;
+}
+
+input[type='range'].glyph-slider::-webkit-slider-thumb:active {
+  transform: scale(1.14);
+}
+
+input[type='range'].glyph-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #0b0b0c;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Glyph",
+  "description": "Custom monochrome icons and wallpapers for your Android home screen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

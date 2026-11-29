@@ -1,0 +1,98 @@
+name: Build Fluix APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-launcher-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies and build launcher bundle
+        run: |
+          npm install --legacy-peer-deps
+          npm run build
+
+      - name: Package OTA web bundle and metadata
+        run: |
+          mkdir -p release-assets
+          (cd dist && zip -r ../release-assets/launcher-web-bundle.zip .)
+          SHORT_SHA="${GITHUB_SHA:0:8}"
+          cat > release-assets/version.json <<EOF
+          {
+            "sha": "${SHORT_SHA}",
+            "nativeCode": ${GITHUB_RUN_NUMBER},
+            "minNativeCode": 1,
+            "versionName": "1.0.${GITHUB_RUN_NUMBER}"
+          }
+          EOF
+
+      - name: Copy built web assets into Android assets
+        run: |
+          rm -rf android/app/src/main/assets
+          mkdir -p android/app/src/main/assets
+          cp -r dist/* android/app/src/main/assets/
+
+      - name: Cache persistent Android debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android
+          key: fluix-launcher-debug-keystore-v1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Debug APK
+        working-directory: android
+        run: gradle assembleDebug
+
+      - name: Prepare direct APK asset
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/Fluix.apk
+
+      - name: Upload Launcher APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fluix-APK
+          path: release-assets/Fluix.apk
+          if-no-files-found: error
+
+      - name: Publish rolling launcher-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view launcher-latest >/dev/null 2>&1; then
+            gh release create launcher-latest \
+              --title "Fluix Latest Build" \
+              --notes "Automatic build for Fluix (OTA web bundle + direct Fluix.apk)."
+          fi
+          gh release upload launcher-latest \
+            release-assets/Fluix.apk \
+            release-assets/launcher-web-bundle.zip \
+            release-assets/version.json \
+            --clobber

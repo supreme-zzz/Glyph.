@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "CommunityTheme": {
+      "title": "CommunityTheme",
+      "description": "A user-created phone home screen theme published to the Glyph Community.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the theme creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Public display name of the creator.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "name": {
+          "type": "string",
+          "description": "Theme display title.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "description": {
+          "type": "string",
+          "description": "Short theme notes or mood description.",
+          "maxLength": 160
+        },
+        "vibe": {
+          "type": "string",
+          "enum": ["minimal", "neon", "editorial", "nature", "pastel", "mono"]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "wallpaperMode": {
+          "type": "string",
+          "enum": ["preset", "mesh", "photo"]
+        },
+        "wallpaperPresetId": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "wallpaperBaseHex": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "wallpaperGlow1Hex": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "wallpaperGlow2Hex": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "wallpaperPhotoDataUrl": {
+          "type": "string",
+          "maxLength": 260000
+        },
+        "accentId": {
+          "type": "string",
+          "enum": ["mono", "cobalt", "emerald", "violet", "amber", "rose", "custom"]
+        },
+        "accentHex": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "animationStyle": {
+          "type": "string",
+          "enum": ["slide", "bounce", "zoom", "orbit", "minimal"]
+        },
+        "animationSpeed": {
+          "type": "string",
+          "enum": ["slow", "normal", "fast", "turbo"]
+        },
+        "iconShape": {
+          "type": "string",
+          "enum": ["squircle", "circle", "square"]
+        },
+        "iconFilter": {
+          "type": "string",
+          "enum": ["original", "bw", "contrast", "invert"]
+        },
+        "iconPlateColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "iconRimBorder": {
+          "type": "boolean"
+        },
+        "iconPadding": {
+          "type": "number"
+        },
+        "widgetSurface": {
+          "type": "string",
+          "enum": ["matte", "oled", "chalk", "accent", "wallpaper"]
+        },
+        "widgetFont": {
+          "type": "string",
+          "enum": ["rounded", "serif", "mono"]
+        },
+        "widgetCorners": {
+          "type": "string",
+          "enum": ["squircle", "pill", "square"]
+        },
+        "widgetType": {
+          "type": "string",
+          "enum": ["clock", "note", "battery", "countdown", "calendar"]
+        },
+        "widgetQuote": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "installsCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "name",
+        "description",
+        "vibe",
+        "visibility",
+        "wallpaperMode",
+        "wallpaperPresetId",
+        "wallpaperBaseHex",
+        "wallpaperGlow1Hex",
+        "wallpaperGlow2Hex",
+        "wallpaperPhotoDataUrl",
+        "accentId",
+        "accentHex",
+        "animationStyle",
+        "animationSpeed",
+        "iconShape",
+        "iconFilter",
+        "iconPlateColor",
+        "iconRimBorder",
+        "iconPadding",
+        "widgetSurface",
+        "widgetFont",
+        "widgetCorners",
+        "widgetType",
+        "widgetQuote",
+        "likesCount",
+        "installsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ThemeLike": {
+      "title": "ThemeLike",
+      "description": "Tracks a verified user's like on a CommunityTheme.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/communityThemes/{themeId}": {
+      "schema": { "$ref": "#/entities/CommunityTheme" },
+      "description": "Publicly readable gallery of user-uploaded Glyph themes. Creation, edits, and deletion require verified authentication and strict ownership."
+    },
+    "/communityThemes/{themeId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/ThemeLike" },
+      "description": "Per-user like marker coupled atomically with parent theme likesCount."
+    }
+  }
+}
