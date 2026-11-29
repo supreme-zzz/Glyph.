@@ -42,6 +42,7 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
         for (id in appWidgetIds) {
             prefs.remove("pkg_$id")
+            prefs.remove("label_$id")
             File(context.filesDir, "icon_widget_$id.png").delete()
         }
         prefs.apply()
@@ -57,10 +58,16 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
             val targetFile = File(context.filesDir, "icon_widget_$appWidgetId.png")
             if (prefs.contains("pkg_$appWidgetId") && targetFile.exists()) return
 
+            val editor = prefs.edit()
             val pendingPkg = prefs.getString("pending_pkg", null)
             if (!pendingPkg.isNullOrBlank()) {
-                prefs.edit().putString("pkg_$appWidgetId", pendingPkg).remove("pending_pkg").apply()
+                editor.putString("pkg_$appWidgetId", pendingPkg).remove("pending_pkg")
             }
+            val pendingLabel = prefs.getString("pending_label", null)
+            if (!pendingLabel.isNullOrBlank()) {
+                editor.putString("label_$appWidgetId", pendingLabel).remove("pending_label")
+            }
+            editor.apply()
 
             val pendingFile = File(context.filesDir, "pending_icon_widget.png")
             if (pendingFile.exists() && !targetFile.exists()) {
@@ -92,6 +99,9 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
 
                 val pkg = prefs.getString("pkg_$appWidgetId", null)
                     ?: prefs.getString("pending_pkg", null)
+                val label = prefs.getString("label_$appWidgetId", null)
+                    ?: prefs.getString("pending_label", null)
+                    ?: ""
 
                 val launchIntent = if (!pkg.isNullOrBlank()) {
                     Intent(context, LauncherProxyActivity::class.java).apply {
@@ -111,12 +121,13 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val views = RemoteViews(context.packageName, R.layout.glyph_widget_layout)
+                val views = RemoteViews(context.packageName, R.layout.glyph_icon_widget_layout)
                 val bitmap = loadWidgetBitmap(context, appWidgetId)
                 if (bitmap != null) {
-                    views.setImageViewBitmap(R.id.glyph_widget_image, bitmap)
+                    views.setImageViewBitmap(R.id.glyph_icon_widget_image, bitmap)
                 }
-                views.setOnClickPendingIntent(R.id.glyph_widget_image, pendingIntent)
+                views.setTextViewText(R.id.glyph_icon_widget_label, label)
+                views.setOnClickPendingIntent(R.id.glyph_icon_widget_root, pendingIntent)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             }
         }

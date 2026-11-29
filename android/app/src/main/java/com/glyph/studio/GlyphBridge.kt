@@ -97,13 +97,13 @@ class GlyphBridge(
     private var isUpdateTaskRunning: Boolean = false
 
     private fun drawableToBase64(drawable: Drawable): String {
-        val size = 72
+        val size = 144
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, size, size)
         drawable.draw(canvas)
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         bitmap.recycle()
         return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
@@ -475,7 +475,7 @@ class GlyphBridge(
             val b64 = if (rawIcon.contains("base64,")) rawIcon.substringAfter("base64,") else rawIcon
             val bytes = Base64.decode(b64, Base64.DEFAULT)
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
-            val bitmap = scaleBitmap(decoded, 192)
+            val bitmap = scaleBitmap(decoded, 256)
 
             val targetLaunch = context.packageManager.getLaunchIntentForPackage(pkg) ?: run {
                 mainHandler.post {
@@ -584,16 +584,17 @@ class GlyphBridge(
             val b64 = if (rawIcon.contains("base64,")) rawIcon.substringAfter("base64,") else rawIcon
             val bytes = Base64.decode(b64, Base64.DEFAULT)
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
-            val bitmap = scaleBitmap(decoded, 192)
+            val bitmap = scaleBitmap(decoded, 256)
 
             val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             File(context.filesDir, "pending_icon_widget.png").writeBytes(out.toByteArray())
             bitmap.recycle()
 
             context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString("pending_pkg", pkg)
+                .putString("pending_label", label)
                 .apply()
 
             val provider = ComponentName(context, GlyphIconWidgetProvider::class.java)
