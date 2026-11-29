@@ -38,9 +38,38 @@ class GlyphBridge(
     private val webViewProvider: () -> WebView? = { null }
 ) {
 
+    init {
+        activeWebViewProvider = webViewProvider
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val updatePrefs by lazy {
         context.getSharedPreferences("glyph_ota_prefs", Context.MODE_PRIVATE)
+    }
+
+    companion object {
+        @Volatile
+        private var activeWebViewProvider: (() -> WebView?)? = null
+        private val companionHandler = Handler(Looper.getMainLooper())
+
+        fun notifyPinConfirmed(label: String) {
+            companionHandler.post {
+                val escaped = JSONObject.quote(label)
+                activeWebViewProvider?.invoke()?.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('glyph-pin-confirmed',{detail:{label:$escaped}}));",
+                    null
+                )
+            }
+        }
+
+        fun notifyHostFocused() {
+            companionHandler.post {
+                activeWebViewProvider?.invoke()?.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('glyph-host-focus'));",
+                    null
+                )
+            }
+        }
     }
 
     @Volatile

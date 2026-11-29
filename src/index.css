@@ -140,25 +140,45 @@
 @keyframes lightRaySweep {
   0%,
   100% {
-    transform: translate3d(-24px, -12px, 0) rotate(-26deg) scaleY(1);
-    opacity: 0.34;
+    transform: translate3d(-20px, -10px, 0) rotate(-25deg);
   }
   50% {
-    transform: translate3d(28px, 10px, 0) rotate(-23deg) scaleY(1.06);
-    opacity: 0.62;
+    transform: translate3d(24px, 10px, 0) rotate(-23deg);
+  }
+}
+
+@keyframes monolithFloat {
+  0%,
+  100% {
+    transform: translate3d(0, -10px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, 10px, 0) scale(1.025);
+  }
+}
+
+@keyframes monolithSheen {
+  0% {
+    transform: translate3d(-150%, 0, 0) skewX(-18deg);
+  }
+  45% {
+    transform: translate3d(250%, 0, 0) skewX(-18deg);
+  }
+  100% {
+    transform: translate3d(250%, 0, 0) skewX(-18deg);
   }
 }
 
 @keyframes rippleExpand {
   0% {
-    transform: scale(0.72);
-    opacity: 0.34;
+    transform: scale(0.76);
+    opacity: 0.3;
   }
   70% {
-    opacity: 0.12;
+    opacity: 0.1;
   }
   100% {
-    transform: scale(1.42);
+    transform: scale(1.38);
     opacity: 0;
   }
 }
@@ -183,73 +203,93 @@
 }
 
 .animate-blob-slow {
-  animation: floatSlow 7.5s ease-in-out infinite;
+  animation: floatSlow 8.5s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-blob-reverse {
-  animation: floatSlowReverse 8.5s ease-in-out infinite;
+  animation: floatSlowReverse 9.5s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-blob-bounce-a {
-  animation: bouncePulseA 4.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  animation: bouncePulseA 4.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-blob-bounce-b {
-  animation: bouncePulseB 5s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  animation: bouncePulseB 5.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-blob-zoom-a {
-  animation: zoomBreatheA 5.2s ease-in-out infinite;
+  animation: zoomBreatheA 5.6s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-blob-zoom-b {
-  animation: zoomBreatheB 5.8s ease-in-out infinite;
+  animation: zoomBreatheB 6.2s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-blob-orbit {
-  animation: orbitSpin 6.4s linear infinite;
+  animation: orbitSpin 7s linear infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-ring-orbit {
-  animation: orbitRingSpin 5.6s linear infinite;
+  animation: orbitRingSpin 6.2s linear infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-icon-float {
-  animation: iconFloat 3.2s ease-in-out infinite;
+  animation: iconFloat 3.4s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-particle-a {
-  animation: particleDriftA 9.5s ease-in-out infinite;
-  will-change: transform, opacity;
+  animation: particleDriftA 10s ease-in-out infinite;
+  backface-visibility: hidden;
 }
 
 .animate-particle-b {
-  animation: particleDriftB 11.5s ease-in-out infinite;
-  will-change: transform, opacity;
+  animation: particleDriftB 12s ease-in-out infinite;
+  backface-visibility: hidden;
 }
 
 .animate-ray-drift {
-  animation: lightRaySweep 14s ease-in-out infinite;
-  will-change: transform, opacity;
+  animation: lightRaySweep 15s ease-in-out infinite;
+  backface-visibility: hidden;
+}
+
+.animate-monolith-float {
+  animation: monolithFloat 7.5s ease-in-out infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.animate-monolith-sheen {
+  animation: monolithSheen 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .animate-ripple-pulse {
-  animation: rippleExpand 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  will-change: transform, opacity;
+  animation: rippleExpand 7.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  backface-visibility: hidden;
 }
 
 .animate-button-shine {
   animation: buttonShine 3.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  will-change: transform, opacity;
 }
 
 .no-scrollbar::-webkit-scrollbar {

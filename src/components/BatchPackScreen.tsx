@@ -1,17 +1,16 @@
-import JSZip from 'jszip';
 import {
   ArrowRight,
   Check,
   Home,
   ImagePlus,
-  Package,
   RefreshCw,
+  SkipForward,
   Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { ChangeEvent, useRef, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import {
   IconFilter,
@@ -40,6 +39,11 @@ interface BatchPackScreenProps {
   onBack: () => void;
 }
 
+interface PinQueueItem {
+  app: InstalledApp;
+  rendered: string;
+}
+
 const SHAPE_OPTIONS: { value: IconShape; label: string }[] = [
   { value: 'squircle', label: 'Squircle' },
   { value: 'circle', label: 'Circle' },
@@ -59,21 +63,6 @@ const SHAPE_RADIUS: Record<IconShape, string> = {
   square: '7px',
 };
 
-function dataUrlToBlob(dataUrl: string): Blob | null {
-  try {
-    const [, b64] = dataUrl.split(',');
-    if (!b64) return null;
-    const binary = atob(b64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: 'image/png' });
-  } catch {
-    return null;
-  }
-}
-
 export function BatchPackScreen({
   direction,
   apps,
@@ -88,16 +77,23 @@ export function BatchPackScreen({
   const [filter, setFilter] = useState<IconFilter>('original');
   const [rimBorder, setRimBorder] = useState(false);
 
-  // Per-app replacement image map (appId -> cropped/picked image dataUrl)
   const [customImages, setCustomImages] = useState<Record<string, string>>({});
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [activePickTarget, setActivePickTarget] = useState<string | '__all__' | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
-  const [isApplying, setIsApplying] = useState(false);
+  const [isPreparing, setIsPreparing] = useState(false);
   const [applyDone, setApplyDone] = useState(false);
-  const [isExportingZip, setIsExportingZip] = useState(false);
+
+  // Sequential Android pin confirmation queue (never piles multiple prompts on top of each other)
+  const [pinQueue, setPinQueue] = useState<PinQueueItem[]>([]);
+  const [queueIndex, setQueueIndex] = useState(0);
+  const [awaitingPinConfirm, setAwaitingPinConfirm] = useState(false);
+  const [queuePausedNotice, setQueuePausedNotice] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const advanceTimerRef = useRef<number | null>(null);
+  const focusGraceTimerRef = useRef<number | null>(null);
+  const confirmedThisStepRef = useRef(false);
   const isNative = isNativeBridgeAvailable();
 
   const styleConfig: IconStyleConfig = {
@@ -109,6 +105,97 @@ export function BatchPackScreen({
   };
 
   const assignedCount = apps.filter((a) => Boolean(customImages[a.id])).length;
+  const activeQueueItem = pinQueue[queueIndex] || null;
+
+  const clearQueueTimers = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    if (focusGraceTimerRef.current !== null) {
+      window.clearTimeout(focusGraceTimerRef.current);
+      focusGraceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearQueueTimers, [clearQueueTimers]);
+
+  const launchPinStep = useCallback(
+    (items: PinQueueItem[], idx: number) => {
+      clearQueueTimers();
+      if (idx >= items.length) {
+        setPinQueue([]);
+        setQueueIndex(0);
+        setAwaitingPinConfirm(false);
+        setQueuePausedNotice(null);
+        setApplyDone(true);
+        return;
+      }
+
+      const item = items[idx];
+      confirmedThisStepRef.current = false;
+      setQueueIndex(idx);
+      setQueuePausedNotice(null);
+      setAwaitingPinConfirm(true);
+
+      const sent = pinNativeShortcut({
+        packageName: item.app.packageName,
+        label: item.app.name,
+        iconBase64: item.rendered,
+        shape,
+      });
+
+      if (!sent) {
+        // Custom/non-installed entry cannot open system pin dialog — pause cleanly for user or skip
+        setAwaitingPinConfirm(false);
+        setQueuePausedNotice(`${item.app.name} is a custom app entry (saved to library).`);
+      }
+    },
+    [clearQueueTimers, shape]
+  );
+
+  // Listen for real Android confirmation (ShortcutPinReceiver) & host focus regain
+  useEffect(() => {
+    if (pinQueue.length === 0) return;
+
+    const handleConfirmed = () => {
+      const current = pinQueue[queueIndex];
+      if (!current || confirmedThisStepRef.current) return;
+      confirmedThisStepRef.current = true;
+      clearQueueTimers();
+      setPinnedIds((prev) => ({ ...prev, [current.app.id]: true }));
+      setAwaitingPinConfirm(false);
+      setQueuePausedNotice(null);
+
+      // Move to the next confirmation only AFTER this shortcut was genuinely confirmed
+      advanceTimerRef.current = window.setTimeout(() => {
+        launchPinStep(pinQueue, queueIndex + 1);
+      }, 380);
+    };
+
+    const handleHostFocus = () => {
+      if (!awaitingPinConfirm || confirmedThisStepRef.current) return;
+      // Wait briefly for ShortcutPinReceiver broadcast; if it didn't fire, pause safely instead of overlapping popups
+      clearQueueTimers();
+      focusGraceTimerRef.current = window.setTimeout(() => {
+        if (!confirmedThisStepRef.current) {
+          setAwaitingPinConfirm(false);
+          setQueuePausedNotice(
+            `Tap Pin next when you're ready for the next shortcut, or Retry if cancelled.`
+          );
+        }
+      }, 650);
+    };
+
+    window.addEventListener('glyph-pin-confirmed', handleConfirmed);
+    window.addEventListener('glyph-host-focus', handleHostFocus);
+    window.addEventListener('focus', handleHostFocus);
+    return () => {
+      window.removeEventListener('glyph-pin-confirmed', handleConfirmed);
+      window.removeEventListener('glyph-host-focus', handleHostFocus);
+      window.removeEventListener('focus', handleHostFocus);
+    };
+  }, [pinQueue, queueIndex, awaitingPinConfirm, clearQueueTimers, launchPinStep]);
 
   const openPickerFor = (target: string | '__all__') => {
     triggerHaptic('light');
@@ -142,6 +229,7 @@ export function BatchPackScreen({
           [activePickTarget]: picked.src,
         }));
       }
+      setApplyDone(false);
       triggerHaptic('success');
     } catch (err) {
       setImageError(err instanceof Error ? err.message : 'Could not read image.');
@@ -155,6 +243,7 @@ export function BatchPackScreen({
     try {
       const picked = await readImageFileAsPickedImage(file);
       setCustomImages((prev) => ({ ...prev, [appId]: picked.src }));
+      setApplyDone(false);
       triggerHaptic('success');
     } catch (err) {
       setImageError(err instanceof Error ? err.message : 'Could not read dropped image.');
@@ -170,13 +259,6 @@ export function BatchPackScreen({
 
     triggerHaptic('medium');
     const rendered = await renderCustomizedIconDataUrl(src, styleConfig, app.name[0] || 'G');
-    const pinned = pinNativeShortcut({
-      packageName: app.packageName,
-      label: app.name,
-      iconBase64: rendered,
-      shape: styleConfig.shape,
-    });
-
     onSaveShortcut({
       id: `${app.id}-${Date.now()}`,
       app,
@@ -187,18 +269,22 @@ export function BatchPackScreen({
       createdAt: Date.now(),
     });
 
-    if (pinned) {
-      setPinnedIds((prev) => ({ ...prev, [app.id]: true }));
+    if (isNative) {
+      setPinQueue([{ app, rendered }]);
+      launchPinStep([{ app, rendered }], 0);
     }
   };
 
   const handleApplyAndSaveAll = async () => {
-    if (isApplying || assignedCount === 0) return;
-    setIsApplying(true);
+    if (isPreparing || assignedCount === 0) return;
+    setIsPreparing(true);
+    setApplyDone(false);
     triggerHaptic('success');
 
     try {
       const targets = apps.filter((a) => Boolean(customImages[a.id]));
+      const renderedQueue: PinQueueItem[] = [];
+
       for (let i = 0; i < targets.length; i++) {
         const app = targets[i];
         const src = customImages[app.id];
@@ -214,55 +300,17 @@ export function BatchPackScreen({
           createdAt: Date.now() + i,
         });
 
-        if (isNative) {
-          const ok = pinNativeShortcut({
-            packageName: app.packageName,
-            label: app.name,
-            iconBase64: rendered,
-            shape: styleConfig.shape,
-          });
-          if (ok) {
-            setPinnedIds((prev) => ({ ...prev, [app.id]: true }));
-          }
-          // Brief gap so launcher pin prompts do not collide back-to-back
-          if (i < targets.length - 1) {
-            await new Promise((r) => window.setTimeout(r, 240));
-          }
-        }
+        renderedQueue.push({ app, rendered });
       }
-      setApplyDone(true);
-    } finally {
-      setIsApplying(false);
-    }
-  };
 
-  const handleExportZip = async () => {
-    if (isExportingZip || assignedCount === 0) return;
-    setIsExportingZip(true);
-    triggerHaptic('medium');
-    try {
-      const zip = new JSZip();
-      for (const app of apps) {
-        const src = customImages[app.id];
-        if (!src) continue;
-        const dataUrl = await renderCustomizedIconDataUrl(src, styleConfig, app.name[0] || 'G');
-        const blob = dataUrlToBlob(dataUrl);
-        if (blob) {
-          const slug = app.name.toLowerCase().replace(/[^a-z0-9-_]+/g, '-') || app.id;
-          zip.file(`${slug}.png`, blob);
-        }
+      if (isNative && renderedQueue.length > 0) {
+        setPinQueue(renderedQueue);
+        launchPinStep(renderedQueue, 0);
+      } else {
+        setApplyDone(true);
       }
-      const archive = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(archive);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `glyph-batch-icons.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     } finally {
-      setIsExportingZip(false);
+      setIsPreparing(false);
     }
   };
 
@@ -273,7 +321,7 @@ export function BatchPackScreen({
       initial="enter"
       animate="center"
       exit="exit"
-      className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-[520px] flex-col px-5 pt-2 pb-40"
+      className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-[520px] flex-col overflow-x-hidden px-4 sm:px-5 pt-2 pb-44"
     >
       <input
         ref={fileInputRef}
@@ -294,7 +342,7 @@ export function BatchPackScreen({
             onClick={() => openPickerFor('__all__')}
             className="flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#161619] px-3.5 text-[12px] font-semibold text-zinc-200 transition-colors hover:bg-[#202025]"
           >
-            <Sparkles className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
+            <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: themeAccent.hex }} />
             <span>Fill empty</span>
           </button>
         }
@@ -329,7 +377,7 @@ export function BatchPackScreen({
         </div>
 
         <div className="mt-2.5 flex items-center justify-between gap-2">
-          <div className="no-scrollbar flex gap-1 overflow-x-auto">
+          <div className="no-scrollbar flex min-w-0 gap-1 overflow-x-auto">
             {FILTER_OPTIONS.map((opt) => {
               const active = filter === opt.value;
               return (
@@ -376,12 +424,12 @@ export function BatchPackScreen({
       )}
 
       {/* Column Legend */}
-      <div className="mt-4 mb-2 flex items-center justify-between px-2 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-        <span>Selected apps ({apps.length})</span>
-        <span>New icon ({assignedCount}/{apps.length})</span>
+      <div className="mt-4 mb-2 flex items-center justify-between gap-2 px-2 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
+        <span className="truncate">Selected apps ({apps.length})</span>
+        <span className="shrink-0">New icon ({assignedCount}/{apps.length})</span>
       </div>
 
-      {/* Vertical Line List: Left = App → Arrow → Right = Easy Image Replacer */}
+      {/* Vertical Line List: Left = App -> Arrow -> Right = Easy Image Replacer */}
       <div className="flex flex-col gap-2.5">
         {apps.map((app) => {
           const pickedSrc = customImages[app.id];
@@ -400,7 +448,7 @@ export function BatchPackScreen({
                   void handleDropForApp(app.id, file);
                 }
               }}
-              className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 rounded-[22px] border border-white/[0.1] bg-[#131316]/95 p-3"
+              className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 rounded-[22px] border border-white/[0.1] bg-[#131316]/95 p-3"
             >
               {/* LEFT SIDE: Vertical list app icon & name */}
               <div className="flex min-w-0 items-center gap-2.5">
@@ -416,7 +464,7 @@ export function BatchPackScreen({
                     <AppGlyph iconName={app.iconName} className="h-5 w-5 text-white" />
                   )}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="truncate text-[14px] font-bold text-white">
                     {app.name}
                   </div>
@@ -468,7 +516,7 @@ export function BatchPackScreen({
                       </span>
                     </button>
 
-                    <div className="flex flex-col gap-1">
+                    <div className="flex min-w-0 flex-col gap-1">
                       {isNative ? (
                         <button
                           type="button"
@@ -479,13 +527,13 @@ export function BatchPackScreen({
                         >
                           {isPinned ? (
                             <>
-                              <Check className="h-3 w-3" style={{ color: themeAccent.hex }} />
-                              <span>Pinned</span>
+                              <Check className="h-3 w-3 shrink-0" style={{ color: themeAccent.hex }} />
+                              <span className="truncate">Pinned</span>
                             </>
                           ) : (
                             <>
-                              <Smartphone className="h-3 w-3" />
-                              <span>Pin</span>
+                              <Smartphone className="h-3 w-3 shrink-0" />
+                              <span className="truncate">Pin</span>
                             </>
                           )}
                         </button>
@@ -521,7 +569,7 @@ export function BatchPackScreen({
                   <button
                     type="button"
                     onClick={() => openPickerFor(app.id)}
-                    className="flex h-12 w-full max-w-[138px] cursor-pointer items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-white/[0.2] bg-[#17171b] px-2.5 text-[12px] font-semibold text-zinc-200 transition-colors hover:border-white/40 hover:bg-[#1e1e23] active:scale-[0.96]"
+                    className="flex h-12 min-w-0 w-full max-w-[138px] cursor-pointer items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-white/[0.2] bg-[#17171b] px-2.5 text-[12px] font-semibold text-zinc-200 transition-colors hover:border-white/40 hover:bg-[#1e1e23] active:scale-[0.96]"
                   >
                     <ImagePlus className="h-4 w-4 shrink-0 text-zinc-300" />
                     <span className="truncate">Pick image</span>
@@ -533,58 +581,114 @@ export function BatchPackScreen({
         })}
       </div>
 
-      {/* Bottom Sticky Action Bar */}
-      <div className="fixed right-0 bottom-0 left-0 z-30 mx-auto w-full max-w-[520px] bg-gradient-to-t from-black via-black/95 to-transparent px-5 pt-4 pb-6">
-        <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            disabled={isApplying || assignedCount === 0}
-            onClick={() => {
-              void handleApplyAndSaveAll();
-            }}
-            style={{
-              backgroundColor: themeAccent.hex,
-              color: themeAccent.onAccentHex,
-              boxShadow: themeAccent.glowShadow,
-            }}
-            className="flex h-[54px] w-full cursor-pointer items-center justify-center gap-2 rounded-[22px] px-5 text-[15px] font-bold transition-transform duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {applyDone ? (
-              <>
-                <Check className="h-5 w-5" strokeWidth={2.5} />
-                <span>
-                  {isNative
-                    ? `Pinned & saved ${assignedCount} icons`
-                    : `Saved ${assignedCount} custom icons`}
-                </span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-4 w-4" strokeWidth={2.2} />
-                <span>
-                  {isApplying
-                    ? 'Applying icons…'
-                    : assignedCount === 0
-                      ? 'Pick images on the right to continue'
-                      : isNative
-                        ? `Pin & save ${assignedCount} ${assignedCount === 1 ? 'icon' : 'icons'}`
-                        : `Save ${assignedCount} ${assignedCount === 1 ? 'icon' : 'icons'}`}
-                </span>
-              </>
-            )}
-          </button>
+      {/* Bottom Sticky Action / Sequential Confirmation Queue Bar */}
+      <div className="fixed right-0 bottom-0 left-0 z-30 mx-auto w-full max-w-[520px] bg-gradient-to-t from-black via-black/95 to-transparent px-4 sm:px-5 pt-4 pb-6">
+        {activeQueueItem ? (
+          <div className="rounded-[22px] border border-white/[0.16] bg-[#141418] p-4 shadow-[0_-12px_36px_rgba(0,0,0,0.7)]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[12px] font-semibold text-zinc-400 tabular-nums">
+                  Shortcut {queueIndex + 1} of {pinQueue.length}
+                </div>
+                <div className="truncate text-[15px] font-bold text-white">
+                  {awaitingPinConfirm
+                    ? `Confirm "${activeQueueItem.app.name}" on your phone popup`
+                    : `Ready for "${activeQueueItem.app.name}"`}
+                </div>
+                {queuePausedNotice && (
+                  <p className="mt-1 truncate text-[11px] text-zinc-400">
+                    {queuePausedNotice}
+                  </p>
+                )}
+              </div>
 
-          <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-label="Cancel batch queue"
+                onClick={() => {
+                  clearQueueTimers();
+                  setPinQueue([]);
+                  setAwaitingPinConfirm(false);
+                  setQueuePausedNotice(null);
+                }}
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/[0.08] text-zinc-300 hover:bg-white/[0.15]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  launchPinStep(pinQueue, queueIndex);
+                }}
+                style={{
+                  backgroundColor: themeAccent.hex,
+                  color: themeAccent.onAccentHex,
+                }}
+                className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[14px] px-3 text-[13px] font-bold"
+              >
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  {awaitingPinConfirm ? 'Show popup again' : 'Pin now'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  launchPinStep(pinQueue, queueIndex + 1);
+                }}
+                className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[14px] border border-white/[0.12] bg-[#1e1e24] px-3 text-[13px] font-semibold text-zinc-200 hover:bg-[#26262e]"
+              >
+                <SkipForward className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  {queueIndex + 1 >= pinQueue.length ? 'Finish' : 'Next app'}
+                </span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
             <button
               type="button"
-              disabled={isExportingZip || assignedCount === 0}
+              disabled={isPreparing || assignedCount === 0}
               onClick={() => {
-                void handleExportZip();
+                void handleApplyAndSaveAll();
               }}
-              className="flex h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-[16px] border border-white/[0.1] bg-[#161619] text-[13px] font-semibold text-zinc-200 transition-colors hover:bg-[#1f1f24] disabled:opacity-40"
+              style={{
+                backgroundColor: themeAccent.hex,
+                color: themeAccent.onAccentHex,
+                boxShadow: themeAccent.glowShadow,
+              }}
+              className="flex h-[54px] w-full cursor-pointer items-center justify-center gap-2 rounded-[22px] px-5 text-[15px] font-bold transition-transform duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Package className="h-3.5 w-3.5" />
-              <span>{isExportingZip ? 'Packing…' : 'Save pack ZIP'}</span>
+              {applyDone ? (
+                <>
+                  <Check className="h-5 w-5 shrink-0" strokeWidth={2.5} />
+                  <span className="truncate">
+                    {isNative
+                      ? `Finished ${assignedCount} shortcuts`
+                      : `Saved ${assignedCount} custom icons`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4 shrink-0" strokeWidth={2.2} />
+                  <span className="truncate">
+                    {isPreparing
+                      ? 'Preparing icons…'
+                      : assignedCount === 0
+                        ? 'Pick images on the right to continue'
+                        : isNative
+                          ? `Pin & save ${assignedCount} ${assignedCount === 1 ? 'icon' : 'icons'} one by one`
+                          : `Save ${assignedCount} ${assignedCount === 1 ? 'icon' : 'icons'}`}
+                  </span>
+                </>
+              )}
             </button>
 
             <button
@@ -593,13 +697,13 @@ export function BatchPackScreen({
                 triggerHaptic('light');
                 onMainMenu();
               }}
-              className="flex h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-[16px] border border-white/[0.12] bg-[#1c1c21] text-[13px] font-bold text-white transition-colors hover:bg-[#25252b]"
+              className="flex h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[18px] border border-white/[0.12] bg-[#18181c] text-[14px] font-bold text-white transition-colors hover:bg-[#222227]"
             >
-              <Home className="h-3.5 w-3.5" />
+              <Home className="h-4 w-4 shrink-0" />
               <span>Main menu</span>
             </button>
           </div>
-        </div>
+        )}
       </div>
     </motion.div>
   );

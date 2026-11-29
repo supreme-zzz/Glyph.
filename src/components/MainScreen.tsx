@@ -147,7 +147,7 @@ export function MainScreen({
             }}
             className="relative flex min-h-[76px] w-full cursor-pointer items-center justify-between overflow-hidden rounded-[24px] px-5 py-4 text-left transition-opacity duration-150 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           >
-            <div className="flex items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3.5">
               <div
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px]"
                 style={{
@@ -159,11 +159,11 @@ export function MainScreen({
               >
                 <ImagePlus className="h-5 w-5" strokeWidth={2.2} />
               </div>
-              <div>
-                <div className="text-[17px] font-bold tracking-[-0.015em]">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[17px] font-bold tracking-[-0.015em]">
                   Replace
                 </div>
-                <div className="text-[12px] font-semibold opacity-75">
+                <div className="truncate text-[12px] font-semibold opacity-75">
                   App icons & batch packs
                 </div>
               </div>
@@ -182,17 +182,17 @@ export function MainScreen({
                 triggerHaptic('light');
                 onOpenSettings();
               }}
-              className="relative flex min-h-[96px] w-full cursor-pointer flex-col justify-between rounded-[24px] border border-white/[0.16] bg-[#111114]/92 p-4 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className="relative flex min-h-[96px] min-w-0 w-full cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border border-white/[0.16] bg-[#111114]/92 p-4 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
               <div className="flex w-full items-center justify-between">
                 <Settings className="h-5 w-5 shrink-0 text-zinc-200" strokeWidth={2.1} />
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" strokeWidth={2.1} />
               </div>
-              <div>
-                <div className="text-[16px] font-bold tracking-[-0.01em] whitespace-nowrap">
+              <div className="w-full min-w-0">
+                <div className="truncate text-[16px] font-bold tracking-[-0.01em]">
                   Settings
                 </div>
-                <div className="text-[11px] font-medium text-zinc-400 whitespace-nowrap">
+                <div className="truncate text-[11px] font-medium text-zinc-400">
                   Motion & look
                 </div>
               </div>
@@ -208,17 +208,17 @@ export function MainScreen({
                 triggerHaptic('light');
                 onOpenOthers();
               }}
-              className="relative flex min-h-[96px] w-full cursor-pointer flex-col justify-between rounded-[24px] border border-white/[0.16] bg-[#111114]/92 p-4 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className="relative flex min-h-[96px] min-w-0 w-full cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border border-white/[0.16] bg-[#111114]/92 p-4 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
               <div className="flex w-full items-center justify-between">
                 <LayoutGrid className="h-5 w-5 shrink-0 text-zinc-200" strokeWidth={2.1} />
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" strokeWidth={2.1} />
               </div>
-              <div>
-                <div className="text-[16px] font-bold tracking-[-0.01em] whitespace-nowrap">
+              <div className="w-full min-w-0">
+                <div className="truncate text-[16px] font-bold tracking-[-0.01em]">
                   Others
                 </div>
-                <div className="text-[11px] font-medium text-zinc-400 whitespace-nowrap">
+                <div className="truncate text-[11px] font-medium text-zinc-400">
                   Themes · Widgets · More
                 </div>
               </div>

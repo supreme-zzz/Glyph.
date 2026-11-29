@@ -42,6 +42,7 @@ interface WidgetEditorScreenProps {
   onPickPhotoForCrop: (image: PickedImage) => void;
   onOpenSettings: () => void;
   onAddAnother: () => void;
+  onMainMenu: () => void;
   onBack: () => void;
 }
 
@@ -63,6 +64,7 @@ export function WidgetEditorScreen({
   onPickPhotoForCrop,
   onOpenSettings,
   onAddAnother,
+  onMainMenu,
   onBack,
 }: WidgetEditorScreenProps) {
   const { screenVariants, animationStyle, animationSpeed, durationScale } =
@@ -790,6 +792,10 @@ export function WidgetEditorScreen({
         onAddAnother={() => {
           setIsCreatedOpen(false);
           onAddAnother();
+        }}
+        onMainMenu={() => {
+          setIsCreatedOpen(false);
+          onMainMenu();
         }}
         onClose={() => setIsCreatedOpen(false)}
       />

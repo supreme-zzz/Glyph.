@@ -293,14 +293,32 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val activeWebView = webView
-                if (activeWebView != null && activeWebView.canGoBack()) {
-                    activeWebView.goBack()
-                } else {
+                if (activeWebView == null) {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
+                    return
+                }
+                activeWebView.evaluateJavascript(
+                    "(window.__glyphGoBack && window.__glyphGoBack()) ? '1' : '0'"
+                ) { res ->
+                    if (res != "\"1\"" && res != "1") {
+                        if (activeWebView.canGoBack()) {
+                            activeWebView.goBack()
+                        } else {
+                            isEnabled = false
+                            onBackPressedDispatcher.onBackPressed()
+                        }
+                    }
                 }
             }
         })
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            GlyphBridge.notifyHostFocused()
+        }
     }
 
     override fun onDestroy() {

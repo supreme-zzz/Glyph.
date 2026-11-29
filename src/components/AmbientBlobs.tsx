@@ -15,33 +15,33 @@ const STYLE_CLASS_MAP: Record<
     blobA: 'animate-blob-slow',
     blobB: 'animate-blob-reverse',
     ring: 'animate-blob-slow',
-    baseA: 7.5,
-    baseB: 8.5,
-    baseRing: 7.5,
+    baseA: 8.5,
+    baseB: 9.5,
+    baseRing: 8.5,
   },
   bounce: {
     blobA: 'animate-blob-bounce-a',
     blobB: 'animate-blob-bounce-b',
     ring: 'animate-blob-bounce-a',
-    baseA: 4.4,
-    baseB: 5.0,
-    baseRing: 4.4,
+    baseA: 4.8,
+    baseB: 5.4,
+    baseRing: 4.8,
   },
   zoom: {
     blobA: 'animate-blob-zoom-a',
     blobB: 'animate-blob-zoom-b',
     ring: 'animate-blob-zoom-a',
-    baseA: 5.2,
-    baseB: 5.8,
-    baseRing: 5.0,
+    baseA: 5.6,
+    baseB: 6.2,
+    baseRing: 5.4,
   },
   orbit: {
     blobA: 'animate-blob-orbit',
     blobB: 'animate-blob-orbit',
     ring: 'animate-ring-orbit',
-    baseA: 6.4,
-    baseB: 7.4,
-    baseRing: 5.6,
+    baseA: 7.0,
+    baseB: 8.0,
+    baseRing: 6.2,
   },
   minimal: {
     blobA: '',
@@ -65,12 +65,10 @@ interface AmbientParticle {
 }
 
 const AMBIENT_PARTICLES: AmbientParticle[] = [
-  { id: 'p1', left: '14%', top: '20%', sizePx: 2.5, opacity: 0.38, variant: 'a', duration: 9.6, delay: 0 },
-  { id: 'p2', left: '30%', top: '72%', sizePx: 2, opacity: 0.28, variant: 'b', duration: 11.4, delay: 1.4 },
-  { id: 'p3', left: '46%', top: '16%', sizePx: 2.5, opacity: 0.34, variant: 'a', duration: 10.6, delay: 2.3 },
-  { id: 'p4', left: '72%', top: '32%', sizePx: 2, opacity: 0.32, variant: 'b', duration: 12.0, delay: 0.8 },
-  { id: 'p5', left: '84%', top: '64%', sizePx: 2.5, opacity: 0.34, variant: 'a', duration: 10.0, delay: 2.1 },
-  { id: 'p6', left: '20%', top: '48%', sizePx: 2, opacity: 0.26, variant: 'b', duration: 11.8, delay: 3.6 },
+  { id: 'p1', left: '16%', top: '22%', sizePx: 2.5, opacity: 0.36, variant: 'a', duration: 10.2, delay: 0 },
+  { id: 'p2', left: '34%', top: '72%', sizePx: 2, opacity: 0.28, variant: 'b', duration: 11.8, delay: 1.4 },
+  { id: 'p3', left: '72%', top: '26%', sizePx: 2.5, opacity: 0.32, variant: 'a', duration: 10.8, delay: 2.0 },
+  { id: 'p4', left: '80%', top: '66%', sizePx: 2, opacity: 0.28, variant: 'b', duration: 12.2, delay: 0.8 },
 ];
 
 export function AmbientBlobs({ themeAccent, activeWallpaper }: AmbientBlobsProps) {
@@ -88,7 +86,7 @@ export function AmbientBlobs({ themeAccent, activeWallpaper }: AmbientBlobsProps
   const motionCfg = STYLE_CLASS_MAP[animationStyle] || STYLE_CLASS_MAP.slide;
 
   const blobPrimary = isPureMono ? 'rgba(255, 255, 255, 0.08)' : themeAccent.blobPrimary;
-  const blobSecondary = isPureMono ? 'rgba(212, 212, 216, 0.045)' : themeAccent.blobSecondary;
+  const blobSecondary = isPureMono ? 'rgba(212, 212, 216, 0.04)' : themeAccent.blobSecondary;
 
   return (
     <div
@@ -105,54 +103,68 @@ export function AmbientBlobs({ themeAccent, activeWallpaper }: AmbientBlobsProps
         className="absolute inset-0"
         style={{
           background: isMonolith
-            ? 'radial-gradient(circle at 50% 42%, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.58) 100%)'
-            : 'radial-gradient(circle at 50% 45%, transparent 45%, rgba(0,0,0,0.42) 100%)',
+            ? 'radial-gradient(circle at 50% 42%, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.58) 100%)'
+            : 'radial-gradient(circle at 50% 45%, transparent 45%, rgba(0,0,0,0.44) 100%)',
         }}
       />
 
       <div className="absolute inset-0">
-        {/* Soft grayscale diagonal light rays */}
+        {/* Lightweight transform-only diagonal light ray */}
         <div
           className={
             isMinimal
-              ? 'absolute -top-[28%] right-[-10%] h-[115vh] w-[46vw] max-w-[360px] -rotate-[25deg] opacity-38'
-              : 'animate-ray-drift absolute -top-[28%] right-[-10%] h-[115vh] w-[46vw] max-w-[360px]'
+              ? 'absolute -top-[28%] right-[-8%] h-[110vh] w-[42vw] max-w-[320px] -rotate-[25deg] opacity-38'
+              : 'animate-ray-drift absolute -top-[28%] right-[-8%] h-[110vh] w-[42vw] max-w-[320px]'
           }
           style={{
-            animationDuration: isMinimal ? undefined : `${(14 * durationScale).toFixed(2)}s`,
+            animationDuration: isMinimal ? undefined : `${(15 * durationScale).toFixed(2)}s`,
             background: isPureMono
-              ? 'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.03) 48%, transparent 82%)'
-              : 'linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.018) 48%, transparent 82%)',
-          }}
-        />
-        <div
-          className={
-            isMinimal
-              ? 'absolute -top-[34%] left-[12%] h-[105vh] w-[26vw] max-w-[220px] -rotate-[25deg] opacity-24'
-              : 'animate-ray-drift absolute -top-[34%] left-[12%] h-[105vh] w-[26vw] max-w-[220px]'
-          }
-          style={{
-            animationDuration: isMinimal ? undefined : `${(18 * durationScale).toFixed(2)}s`,
-            animationDelay: isMinimal ? undefined : '-6s',
-            background: isPureMono
-              ? 'linear-gradient(180deg, rgba(255,255,255,0.065) 0%, rgba(255,255,255,0.015) 52%, transparent 84%)'
-              : 'linear-gradient(180deg, rgba(255,255,255,0.038) 0%, rgba(255,255,255,0.01) 52%, transparent 84%)',
+              ? 'linear-gradient(180deg, rgba(255,255,255,0.095) 0%, rgba(255,255,255,0.025) 48%, transparent 82%)'
+              : 'linear-gradient(180deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.015) 48%, transparent 82%)',
           }}
         />
 
-        {/* Subtle expanding concentric grayscale ripple rings (2 lightweight GPU rings) */}
+        {/* Monolith Glass dynamic floating prism + light sheen animation */}
+        {isMonolith && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div
+              className={
+                isMinimal
+                  ? 'relative h-[340px] w-[210px] rounded-[36px] border border-white/[0.16] bg-white/[0.025]'
+                  : 'animate-monolith-float relative h-[340px] w-[210px] overflow-hidden rounded-[36px] border border-white/[0.18] bg-white/[0.028]'
+              }
+              style={{
+                animationDuration: isMinimal
+                  ? undefined
+                  : `${(7.5 * durationScale).toFixed(2)}s`,
+                boxShadow:
+                  '0 24px 64px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.22)',
+              }}
+            >
+              {!isMinimal && (
+                <div
+                  className="animate-monolith-sheen absolute inset-y-0 left-0 w-[60%]"
+                  style={{
+                    animationDuration: `${(6.4 * durationScale).toFixed(2)}s`,
+                    background:
+                      'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.09) 50%, transparent 100%)',
+                  }}
+                />
+              )}
+              <div className="absolute inset-4 rounded-[26px] border border-white/[0.07]" />
+            </div>
+          </div>
+        )}
+
+        {/* Single crisp concentric ripple ring for low GPU overdraw */}
         {!isMinimal && (
           <div className="absolute inset-0 flex items-center justify-center">
-            {[0, 1].map((ringIdx) => (
-              <div
-                key={ringIdx}
-                className="animate-ripple-pulse absolute h-[320px] w-[320px] rounded-full border border-white/[0.1]"
-                style={{
-                  animationDuration: `${(8.4 * durationScale).toFixed(2)}s`,
-                  animationDelay: `${(ringIdx * 4.2 * durationScale).toFixed(2)}s`,
-                }}
-              />
-            ))}
+            <div
+              className="animate-ripple-pulse h-[280px] w-[280px] rounded-full border border-white/[0.1]"
+              style={{
+                animationDuration: `${(7.8 * durationScale).toFixed(2)}s`,
+              }}
+            />
           </div>
         )}
 
@@ -160,42 +172,41 @@ export function AmbientBlobs({ themeAccent, activeWallpaper }: AmbientBlobsProps
         {isBlackhole && (
           <div className="absolute inset-0 flex items-center justify-center">
             <div
-              className={`${motionCfg.ring} relative flex h-[280px] w-[280px] items-center justify-center rounded-full`}
+              className={`${motionCfg.ring} relative flex h-[270px] w-[270px] items-center justify-center rounded-full`}
               style={{
                 animationDuration:
                   motionCfg.baseRing > 0
                     ? `${(motionCfg.baseRing * durationScale).toFixed(2)}s`
                     : undefined,
-                boxShadow: `0 0 72px 16px ${blobPrimary}, 0 0 28px 3px rgba(255,255,255,0.22)`,
+                boxShadow: `0 0 60px 14px ${blobPrimary}, 0 0 24px 3px rgba(255,255,255,0.22)`,
                 background:
                   animationStyle === 'orbit'
                     ? 'conic-gradient(from 0deg, rgba(255,255,255,0.42), rgba(255,255,255,0.04) 40%, rgba(255,255,255,0.32) 70%, rgba(255,255,255,0.06) 100%)'
                     : 'radial-gradient(circle, #000000 62%, rgba(255,255,255,0.32) 66%, rgba(255,255,255,0.07) 76%, rgba(0,0,0,0) 100%)',
               }}
             >
-              <div className="h-[186px] w-[186px] rounded-full bg-black shadow-[0_0_22px_rgba(255,255,255,0.26)]" />
+              <div className="h-[180px] w-[180px] rounded-full bg-black shadow-[0_0_20px_rgba(255,255,255,0.25)]" />
             </div>
           </div>
         )}
 
-        {/* Primary animated light blob */}
+        {/* Compact GPU-light animated blobs */}
         <div
-          className={`${motionCfg.blobA} absolute -top-36 -left-32 h-[500px] w-[500px] rounded-full`}
+          className={`${motionCfg.blobA} absolute -top-24 -left-24 h-[360px] w-[360px] rounded-full`}
           style={{
             animationDuration:
               motionCfg.baseA > 0 ? `${(motionCfg.baseA * durationScale).toFixed(2)}s` : undefined,
-            background: `radial-gradient(circle, ${blobPrimary} 0%, ${blobSecondary} 34%, rgba(0,0,0,0) 70%)`,
+            background: `radial-gradient(circle, ${blobPrimary} 0%, ${blobSecondary} 34%, rgba(0,0,0,0) 68%)`,
           }}
         />
 
-        {/* Secondary animated light blob */}
         <div
-          className={`${motionCfg.blobB} absolute top-[28%] -right-36 h-[520px] w-[520px] rounded-full`}
+          className={`${motionCfg.blobB} absolute top-[34%] -right-24 h-[380px] w-[380px] rounded-full`}
           style={{
             animationDuration:
               motionCfg.baseB > 0 ? `${(motionCfg.baseB * durationScale).toFixed(2)}s` : undefined,
             animationDirection: animationStyle === 'orbit' ? 'reverse' : undefined,
-            background: `radial-gradient(circle, ${blobPrimary} 0%, ${blobSecondary} 34%, rgba(0,0,0,0) 70%)`,
+            background: `radial-gradient(circle, ${blobPrimary} 0%, ${blobSecondary} 34%, rgba(0,0,0,0) 68%)`,
           }}
         />
 

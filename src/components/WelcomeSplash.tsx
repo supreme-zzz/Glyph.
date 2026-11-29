@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ThemeAccent } from '../types';
 
 interface WelcomeSplashProps {
@@ -8,9 +8,19 @@ interface WelcomeSplashProps {
   onFinish: () => void;
 }
 
+const SPLASH_SUBTITLES = [
+  'made by supreme-zzz',
+  'Glyph Studio',
+  'Glyphed',
+] as const;
+
 export function WelcomeSplash({ themeAccent, onFinish }: WelcomeSplashProps) {
+  const [subtitle] = useState<string>(
+    () => SPLASH_SUBTITLES[Math.floor(Math.random() * SPLASH_SUBTITLES.length)]
+  );
+
   useEffect(() => {
-    const timer = window.setTimeout(onFinish, 1350);
+    const timer = window.setTimeout(onFinish, 3500);
     return () => window.clearTimeout(timer);
   }, [onFinish]);
 
@@ -19,8 +29,8 @@ export function WelcomeSplash({ themeAccent, onFinish }: WelcomeSplashProps) {
       role="status"
       aria-label="Loading Glyph"
       initial={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 1.03 }}
-      transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+      exit={{ opacity: 0, scale: 1.02 }}
+      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
       onClick={onFinish}
       className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center overflow-hidden bg-black px-6 text-center select-none"
     >
@@ -37,16 +47,16 @@ export function WelcomeSplash({ themeAccent, onFinish }: WelcomeSplashProps) {
       <motion.div
         aria-hidden="true"
         initial={{ scale: 0.65, opacity: 0.45 }}
-        animate={{ scale: 1.7, opacity: 0 }}
-        transition={{ duration: 1.15, ease: [0.16, 1, 0.3, 1] }}
+        animate={{ scale: 1.75, opacity: 0 }}
+        transition={{ duration: 1.6, ease: [0.16, 1, 0.3, 1] }}
         className="pointer-events-none absolute h-44 w-44 rounded-full border border-white/25"
       />
 
       {/* Center Emblem */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.78, y: 14 }}
+        initial={{ opacity: 0, scale: 0.8, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
         className="relative mb-6 flex items-center gap-2.5 rounded-[26px] border border-white/[0.2] bg-[#111114] p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.18)]"
       >
         <div
@@ -70,9 +80,9 @@ export function WelcomeSplash({ themeAccent, onFinish }: WelcomeSplashProps) {
 
       {/* Title */}
       <motion.h1
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.5, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
         className="text-[28px] font-extrabold tracking-[-0.03em] text-white"
       >
         Welcome to Glyph
@@ -81,18 +91,18 @@ export function WelcomeSplash({ themeAccent, onFinish }: WelcomeSplashProps) {
       <motion.p
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.45, delay: 0.28, ease: [0.16, 1, 0.3, 1] }}
         className="mt-1.5 text-[13px] font-medium tracking-[0.01em] text-zinc-400"
       >
-        Pure Void Studio
+        {subtitle}
       </motion.p>
 
-      {/* GPU-only progress sweep bar */}
-      <div className="mt-7 h-[3px] w-40 overflow-hidden rounded-full bg-white/[0.1]">
+      {/* GPU-only progress sweep bar (~3.3s) */}
+      <div className="mt-7 h-[3px] w-44 overflow-hidden rounded-full bg-white/[0.1]">
         <motion.div
           initial={{ scaleX: 0 }}
           animate={{ scaleX: 1 }}
-          transition={{ duration: 1.05, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 3.25, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
           className="h-full w-full origin-left rounded-full"
           style={{ backgroundColor: themeAccent.hex }}
         />

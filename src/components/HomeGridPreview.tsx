@@ -56,7 +56,7 @@ export function HomeGridPreview({
               <div key={item.name} className="flex flex-col items-center gap-1.5 opacity-80">
                 <div
                   style={{ borderRadius: SHAPE_RADIUS[shape] }}
-                  className="flex h-[52px] w-[52px] items-center justify-center border border-white/[0.2] bg-white/[0.07] text-zinc-100 shadow-[0_8px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md"
+                  className="flex h-[52px] w-[52px] items-center justify-center border border-white/[0.2] bg-[#16161b]/88 text-zinc-100 shadow-[0_8px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.18)]"
                 >
                   <Icon className="h-5 w-5" strokeWidth={1.8} />
                 </div>
@@ -101,7 +101,7 @@ export function HomeGridPreview({
               <div key={item.name} className="flex flex-col items-center gap-1.5 opacity-80">
                 <div
                   style={{ borderRadius: SHAPE_RADIUS[shape] }}
-                  className="flex h-[52px] w-[52px] items-center justify-center border border-white/[0.2] bg-white/[0.07] text-zinc-100 shadow-[0_8px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md"
+                  className="flex h-[52px] w-[52px] items-center justify-center border border-white/[0.2] bg-[#16161b]/88 text-zinc-100 shadow-[0_8px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.18)]"
                 >
                   <Icon className="h-5 w-5" strokeWidth={1.8} />
                 </div>
@@ -113,7 +113,7 @@ export function HomeGridPreview({
           })}
         </div>
 
-        <div className="mt-5 flex items-center justify-around rounded-[20px] border border-white/[0.16] bg-white/[0.06] px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-md">
+        <div className="mt-5 flex items-center justify-around rounded-[20px] border border-white/[0.16] bg-[#16161b]/88 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]">
           <Phone className="h-4 w-4 text-zinc-200" />
           <MessageCircle className="h-4 w-4 text-zinc-200" />
           <Compass className="h-4 w-4 text-zinc-200" />

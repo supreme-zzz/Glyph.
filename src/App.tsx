@@ -4,7 +4,7 @@
  */
 
 import { AnimatePresence, MotionConfig } from 'motion/react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmbientBlobs } from './components/AmbientBlobs';
 import { AppListScreen } from './components/AppListScreen';
 import { BatchPackScreen } from './components/BatchPackScreen';
@@ -224,10 +224,69 @@ export default function App() {
     buildThemeFromCurrentSetup('New Theme')
   );
 
-  const navigateTo = (nextScreen: ScreenMode, navDirection: number) => {
-    setDirection(navDirection);
+  const navHistoryRef = useRef<ScreenMode[]>([]);
+  const currentScreenRef = useRef<ScreenMode>('main');
+
+  const commitScreen = useCallback((nextScreen: ScreenMode, nextDir: number) => {
+    currentScreenRef.current = nextScreen;
+    setDirection(nextDir);
     setScreen(nextScreen);
-  };
+  }, []);
+
+  const goForward = useCallback(
+    (nextScreen: ScreenMode) => {
+      if (nextScreen === 'main') {
+        navHistoryRef.current = [];
+        commitScreen('main', -1);
+        return;
+      }
+      const prev = currentScreenRef.current;
+      if (prev !== nextScreen) {
+        const stack = navHistoryRef.current;
+        if (stack[stack.length - 1] !== prev) {
+          stack.push(prev);
+        }
+      }
+      commitScreen(nextScreen, 1);
+    },
+    [commitScreen]
+  );
+
+  const goBack = useCallback((): boolean => {
+    if (isSettingsOpen) {
+      setIsSettingsOpen(false);
+      return true;
+    }
+    const prev = navHistoryRef.current.pop();
+    if (prev) {
+      commitScreen(prev, -1);
+      return true;
+    }
+    if (currentScreenRef.current !== 'main') {
+      commitScreen('main', -1);
+      return true;
+    }
+    return false;
+  }, [isSettingsOpen, commitScreen]);
+
+  const goMainMenu = useCallback(() => {
+    navHistoryRef.current = [];
+    commitScreen('main', -1);
+  }, [commitScreen]);
+
+  useEffect(() => {
+    const win = window as Window & { __glyphGoBack?: () => boolean };
+    win.__glyphGoBack = () => {
+      if (showSplash) {
+        setShowSplash(false);
+        return true;
+      }
+      return goBack();
+    };
+    return () => {
+      delete win.__glyphGoBack;
+    };
+  }, [goBack, showSplash]);
 
   const handleChangeTheme = useCallback((nextId: ThemeAccentId) => {
     setThemeId(nextId);
@@ -300,8 +359,9 @@ export default function App() {
 
   const handleAddAnother = useCallback(() => {
     setHasScanned(false);
-    navigateTo('appList', 1);
-  }, []);
+    navHistoryRef.current = ['main'];
+    commitScreen('appList', 1);
+  }, [commitScreen]);
 
   const handleAddCustomApp = useCallback(
     (name: string): InstalledApp => {
@@ -333,28 +393,37 @@ export default function App() {
     setSavedShortcuts(clearSavedShortcuts());
   }, []);
 
-  const handleSelectSavedShortcut = useCallback((shortcut: SavedShortcut) => {
-    setSelectedApp(shortcut.app);
-    setShortcutName(shortcut.name);
-    setCroppedImageSrc(shortcut.croppedImageSrc);
-    setStyleConfig(shortcut.style);
-    setPickedImage({
-      src: shortcut.croppedImageSrc,
-      width: 512,
-      height: 512,
-    });
-    navigateTo('others', 1);
-  }, []);
+  const handleSelectSavedShortcut = useCallback(
+    (shortcut: SavedShortcut) => {
+      setSelectedApp(shortcut.app);
+      setShortcutName(shortcut.name);
+      setCroppedImageSrc(shortcut.croppedImageSrc);
+      setStyleConfig(shortcut.style);
+      setPickedImage({
+        src: shortcut.croppedImageSrc,
+        width: 512,
+        height: 512,
+      });
+      goForward('others');
+    },
+    [goForward]
+  );
 
-  const handleCreateWidget = useCallback((type: WidgetType) => {
-    setActiveWidget(createDefaultWidgetConfig(type));
-    navigateTo('widgetEditor', 1);
-  }, []);
+  const handleCreateWidget = useCallback(
+    (type: WidgetType) => {
+      setActiveWidget(createDefaultWidgetConfig(type));
+      goForward('widgetEditor');
+    },
+    [goForward]
+  );
 
-  const handleEditWidget = useCallback((widget: WidgetConfig) => {
-    setActiveWidget(widget);
-    navigateTo('widgetEditor', 1);
-  }, []);
+  const handleEditWidget = useCallback(
+    (widget: WidgetConfig) => {
+      setActiveWidget(widget);
+      goForward('widgetEditor');
+    },
+    [goForward]
+  );
 
   const handleDuplicateWidget = useCallback((widget: WidgetConfig) => {
     const copy: WidgetConfig = {
@@ -375,27 +444,33 @@ export default function App() {
 
   const handleOpenNewCreateTheme = useCallback(() => {
     setThemeDraft(buildThemeFromCurrentSetup(`Theme ${savedThemes.length + 1}`));
-    navigateTo('createTheme', 1);
-  }, [buildThemeFromCurrentSetup, savedThemes.length]);
+    goForward('createTheme');
+  }, [buildThemeFromCurrentSetup, savedThemes.length, goForward]);
 
-  const handleRemixTheme = useCallback((source: GlyphTheme) => {
-    const now = Date.now();
-    setThemeDraft({
-      ...source,
-      id: `theme-${now}`,
-      name: `${source.name} Remix`.slice(0, 48),
-      publishedDocId: undefined,
-      isBuiltIn: false,
-      createdAt: now,
-      updatedAt: now,
-    });
-    navigateTo('createTheme', 1);
-  }, []);
+  const handleRemixTheme = useCallback(
+    (source: GlyphTheme) => {
+      const now = Date.now();
+      setThemeDraft({
+        ...source,
+        id: `theme-${now}`,
+        name: `${source.name} Remix`.slice(0, 48),
+        publishedDocId: undefined,
+        isBuiltIn: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      goForward('createTheme');
+    },
+    [goForward]
+  );
 
-  const handleEditSavedTheme = useCallback((theme: GlyphTheme) => {
-    setThemeDraft(theme);
-    navigateTo('createTheme', 1);
-  }, []);
+  const handleEditSavedTheme = useCallback(
+    (theme: GlyphTheme) => {
+      setThemeDraft(theme);
+      goForward('createTheme');
+    },
+    [goForward]
+  );
 
   const handleSaveTheme = useCallback((theme: GlyphTheme) => {
     setSavedThemes(saveThemeToLibrary(theme));
@@ -453,11 +528,11 @@ export default function App() {
                     savedIconsCount={savedShortcuts.length}
                     savedWidgetsCount={savedWidgets.length}
                     savedThemesCount={savedThemes.length}
-                    onOpenReplace={() => navigateTo('appList', 1)}
+                    onOpenReplace={() => goForward('appList')}
                     onOpenSettings={() => setIsSettingsOpen(true)}
                     onOpenOthers={() => {
                       setOthersTab('widgets');
-                      navigateTo('widgets', 1);
+                      goForward('widgets');
                     }}
                   />
                 )}
@@ -472,16 +547,18 @@ export default function App() {
                     themeAccent={themeAccent}
                     onScanComplete={handleScanComplete}
                     onAddCustomApp={handleAddCustomApp}
-                    onBack={() => navigateTo('main', -1)}
+                    onBack={() => {
+                      void goBack();
+                    }}
                     onSelectApp={(app) => {
                       setSelectedApp(app);
                       setShortcutName(app.name);
                       setStyleConfig(defaultIconStyle);
-                      navigateTo('galleryPrompt', 1);
+                      goForward('galleryPrompt');
                     }}
                     onOpenBatchBuilder={(apps) => {
                       setBatchApps(apps);
-                      navigateTo('batch', 1);
+                      goForward('batch');
                     }}
                     onSelectSavedShortcut={handleSelectSavedShortcut}
                     onClearHistory={handleClearHistory}
@@ -495,8 +572,10 @@ export default function App() {
                     apps={batchApps}
                     themeAccent={themeAccent}
                     onSaveShortcut={handleSaveShortcut}
-                    onMainMenu={() => navigateTo('main', -1)}
-                    onBack={() => navigateTo('appList', -1)}
+                    onMainMenu={goMainMenu}
+                    onBack={() => {
+                      void goBack();
+                    }}
                   />
                 )}
 
@@ -506,7 +585,9 @@ export default function App() {
                     direction={direction}
                     selectedApp={selectedApp}
                     themeAccent={themeAccent}
-                    onBack={() => navigateTo('appList', -1)}
+                    onBack={() => {
+                      void goBack();
+                    }}
                     onImagePicked={(image) => {
                       setCropTarget('icon');
                       setPickedImage((prev) => {
@@ -515,7 +596,7 @@ export default function App() {
                         }
                         return image;
                       });
-                      navigateTo('crop', 1);
+                      goForward('crop');
                     }}
                   />
                 )}
@@ -526,19 +607,16 @@ export default function App() {
                     direction={direction}
                     pickedImage={pickedImage}
                     themeAccent={themeAccent}
-                    onCancel={() =>
-                      navigateTo(
-                        cropTarget === 'widget' ? 'widgetEditor' : 'galleryPrompt',
-                        -1
-                      )
-                    }
+                    onCancel={() => {
+                      void goBack();
+                    }}
                     onConfirm={(croppedUrl) => {
                       if (cropTarget === 'widget') {
                         setActiveWidget((prev) => ({ ...prev, photoSrc: croppedUrl }));
-                        navigateTo('widgetEditor', -1);
+                        void goBack();
                       } else {
                         setCroppedImageSrc(croppedUrl);
-                        navigateTo('others', 1);
+                        goForward('others');
                       }
                     }}
                   />
@@ -559,9 +637,11 @@ export default function App() {
                     onSaveShortcut={handleSaveShortcut}
                     onOpenSettings={() => setIsSettingsOpen(true)}
                     onAddAnother={handleAddAnother}
-                    onMainMenu={() => navigateTo('main', -1)}
-                    onBack={() => navigateTo('crop', -1)}
-                    onChangeImage={() => navigateTo('galleryPrompt', -1)}
+                    onMainMenu={goMainMenu}
+                    onBack={() => {
+                      void goBack();
+                    }}
+                    onChangeImage={() => goForward('galleryPrompt')}
                   />
                 )}
 
@@ -576,20 +656,23 @@ export default function App() {
                     themeAccent={themeAccent}
                     activeWallpaper={activeWallpaper}
                     onChangeTab={setOthersTab}
-                    onBack={() => navigateTo('main', -1)}
+                    onBack={() => {
+                      void goBack();
+                    }}
+                    onMainMenu={goMainMenu}
                     onCreateWidget={handleCreateWidget}
                     onEditWidget={handleEditWidget}
                     onDuplicateWidget={handleDuplicateWidget}
                     onDeleteWidget={handleDeleteWidget}
                     onSelectSavedShortcut={handleSelectSavedShortcut}
-                    onOpenThemes={() => navigateTo('themes', 1)}
+                    onOpenThemes={() => goForward('themes')}
                     onCreateTheme={handleOpenNewCreateTheme}
                     onCaptureCurrentAsTheme={handleCaptureCurrentAsTheme}
                     onEditTheme={handleEditSavedTheme}
                     onApplyTheme={handleApplyGlyphTheme}
                     onDeleteTheme={handleDeleteSavedTheme}
                     onMarkPublished={handleMarkThemePublished}
-                    onOpenCommunity={() => navigateTo('community', 1)}
+                    onOpenCommunity={() => goForward('community')}
                   />
                 )}
 
@@ -611,11 +694,16 @@ export default function App() {
                         }
                         return image;
                       });
-                      navigateTo('crop', 1);
+                      goForward('crop');
                     }}
                     onOpenSettings={() => setIsSettingsOpen(true)}
-                    onAddAnother={() => navigateTo('widgets', -1)}
-                    onBack={() => navigateTo('widgets', -1)}
+                    onAddAnother={() => {
+                      void goBack();
+                    }}
+                    onMainMenu={goMainMenu}
+                    onBack={() => {
+                      void goBack();
+                    }}
                   />
                 )}
 
@@ -625,7 +713,9 @@ export default function App() {
                     direction={direction}
                     themeAccent={themeAccent}
                     activeThemeName={activeThemeName}
-                    onBack={() => navigateTo('widgets', -1)}
+                    onBack={() => {
+                      void goBack();
+                    }}
                     onApplyTheme={handleApplyGlyphTheme}
                     onRemixTheme={handleRemixTheme}
                     onOpenCreate={handleOpenNewCreateTheme}
@@ -638,15 +728,18 @@ export default function App() {
                     direction={direction}
                     initialTheme={themeDraft}
                     themeAccent={themeAccent}
-                    onBack={() => navigateTo('widgets', -1)}
+                    onBack={() => {
+                      void goBack();
+                    }}
                     onSaveTheme={handleSaveTheme}
                     onMarkPublished={handleMarkThemePublished}
                     onApplyTheme={handleApplyGlyphTheme}
                     onGoToSaved={() => {
+                      navHistoryRef.current = ['main'];
                       setOthersTab('saved');
-                      navigateTo('widgets', 1);
+                      commitScreen('widgets', 1);
                     }}
-                    onGoToCommunity={() => navigateTo('community', 1)}
+                    onGoToCommunity={() => goForward('community')}
                   />
                 )}
 
@@ -656,7 +749,9 @@ export default function App() {
                     direction={direction}
                     themeAccent={themeAccent}
                     savedThemes={savedThemes}
-                    onBack={() => navigateTo('widgets', -1)}
+                    onBack={() => {
+                      void goBack();
+                    }}
                     onApplyTheme={handleApplyGlyphTheme}
                     onSaveCopyToOthers={handleSaveTheme}
                     onMarkPublished={handleMarkThemePublished}

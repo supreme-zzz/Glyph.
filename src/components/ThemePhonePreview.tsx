@@ -102,7 +102,7 @@ export function ThemePhonePreview({ theme, compact = false }: ThemePhonePreviewP
           isLightWidget
             ? 'border-black/15'
             : theme.widgetSurface === 'wallpaper'
-            ? 'border-white/[0.2] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-md'
+            ? 'border-white/[0.2] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
             : 'border-white/[0.14]'
         } ${widgetFontClass} ${compact ? 'mb-2.5 p-2.5' : 'mb-3.5 p-3'}`}
       >
@@ -192,7 +192,7 @@ export function ThemePhonePreview({ theme, compact = false }: ThemePhonePreviewP
 
       {/* Bottom Dock */}
       <div
-        className={`relative z-10 flex items-center justify-around rounded-[16px] border border-white/[0.16] bg-white/[0.06] px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-md ${
+        className={`relative z-10 flex items-center justify-around rounded-[16px] border border-white/[0.16] bg-[#121216]/85 px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${
           compact ? 'mt-2.5 py-1.5' : 'mt-3.5 py-2'
         }`}
       >

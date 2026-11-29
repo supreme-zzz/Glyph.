@@ -1,15 +1,13 @@
-import { Check, Clipboard, Code2, Copy, Download, Plus } from 'lucide-react';
+import { Check, Home, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import { WallpaperPreset } from '../data/wallpapers';
 import { getWidgetTemplateLabel } from '../data/widgets';
 import { WidgetLiveState } from '../hooks/useWidgetLiveState';
 import { ThemeAccent, WidgetConfig } from '../types';
-import { KOTLIN_BRIDGE_SNIPPET } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
-import { copyWidgetPngToClipboard, downloadWidgetPng } from '../utils/widgetExport';
 import { WidgetRenderer } from './WidgetRenderer';
 
 interface WidgetCreatedSheetProps {
@@ -20,6 +18,7 @@ interface WidgetCreatedSheetProps {
   wallpaper: WallpaperPreset;
   liveState: WidgetLiveState;
   onAddAnother: () => void;
+  onMainMenu: () => void;
   onClose: () => void;
 }
 
@@ -31,12 +30,10 @@ export function WidgetCreatedSheet({
   wallpaper,
   liveState,
   onAddAnother,
+  onMainMenu,
   onClose,
 }: WidgetCreatedSheetProps) {
   const { sheetTransition, durationScale, animationStyle, animationSpeed } = useMotionSettings();
-  const [showBridge, setShowBridge] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [copiedPng, setCopiedPng] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -46,43 +43,6 @@ export function WidgetCreatedSheet({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
-
-  const handleDownloadPng = async () => {
-    triggerHaptic('light');
-    await downloadWidgetPng(
-      widget,
-      themeAccent,
-      wallpaper,
-      liveState.batteryLevel,
-      liveState.isCharging
-    );
-  };
-
-  const handleCopyPng = async () => {
-    triggerHaptic('light');
-    const ok = await copyWidgetPngToClipboard(
-      widget,
-      themeAccent,
-      wallpaper,
-      liveState.batteryLevel,
-      liveState.isCharging
-    );
-    if (ok) {
-      setCopiedPng(true);
-      window.setTimeout(() => setCopiedPng(false), 1800);
-    }
-  };
-
-  const handleCopyBridge = async () => {
-    triggerHaptic('light');
-    try {
-      await navigator.clipboard.writeText(KOTLIN_BRIDGE_SNIPPET);
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 1800);
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
 
   return (
     <AnimatePresence>
@@ -169,87 +129,19 @@ export function WidgetCreatedSheet({
                   <span>Add another</span>
                 </button>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleDownloadPng();
-                    }}
-                    className="flex h-[48px] cursor-pointer items-center justify-center gap-1.5 rounded-[18px] border border-white/[0.1] bg-[#1e1e22] px-3 text-[13px] font-semibold text-white transition-transform duration-150 ease-out hover:bg-[#26262b] active:scale-[0.97]"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>Save PNG</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleCopyPng();
-                    }}
-                    className="flex h-[48px] cursor-pointer items-center justify-center gap-1.5 rounded-[18px] border border-white/[0.1] bg-[#1e1e22] px-3 text-[13px] font-semibold text-white transition-transform duration-150 ease-out hover:bg-[#26262b] active:scale-[0.97]"
-                  >
-                    {copiedPng ? (
-                      <>
-                        <Check className="h-4 w-4" style={{ color: themeAccent.hex }} />
-                        <span>Copied PNG</span>
-                      </>
-                    ) : (
-                      <>
-                        <Clipboard className="h-4 w-4" />
-                        <span>Copy PNG</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
                 <button
                   type="button"
                   onClick={() => {
                     triggerHaptic('light');
                     onClose();
+                    onMainMenu();
                   }}
-                  className="flex h-[44px] w-full cursor-pointer items-center justify-center rounded-[16px] border border-white/[0.08] bg-[#141416] text-[14px] font-semibold text-zinc-300 transition-transform duration-150 ease-out hover:bg-[#1d1d21] active:scale-[0.97]"
+                  className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-[18px] border border-white/[0.12] bg-[#1d1d22] text-[15px] font-bold text-white transition-transform duration-150 ease-out hover:bg-[#25252b] active:scale-[0.97]"
                 >
-                  Done
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setShowBridge((v) => !v);
-                  }}
-                  className="mt-1 flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 text-[13px] font-medium text-zinc-500 transition-colors hover:text-zinc-300"
-                >
-                  <Code2 className="h-3.5 w-3.5" />
-                  <span>
-                    {showBridge ? 'Hide Kotlin widget bridge' : 'Android widget bridge code'}
-                  </span>
+                  <Home className="h-4 w-4" strokeWidth={2.2} />
+                  <span>Main menu</span>
                 </button>
               </div>
-
-              {showBridge && (
-                <div className="mt-3 w-full rounded-[18px] border border-white/[0.08] bg-[#0b0b0c] p-3.5 text-left">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-zinc-300">
-                      GlyphBridge.kt
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void handleCopyBridge();
-                      }}
-                      className="flex cursor-pointer items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
-                    >
-                      {copiedCode ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                      <span>{copiedCode ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                  <pre className="no-scrollbar max-h-40 overflow-auto font-mono text-[11px] leading-[1.45] text-zinc-400">
-                    {KOTLIN_BRIDGE_SNIPPET}
-                  </pre>
-                </div>
-              )}
             </div>
           </motion.div>
         </div>

@@ -7,13 +7,14 @@ import android.widget.Toast
 
 class ShortcutPinReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val label = intent.getStringExtra(EXTRA_LABEL)
-        val msg = if (!label.isNullOrBlank()) {
+        val label = intent.getStringExtra(EXTRA_LABEL) ?: ""
+        val msg = if (label.isNotBlank()) {
             "Added $label to home screen"
         } else {
             "Shortcut added to home screen"
         }
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        GlyphBridge.notifyPinConfirmed(label)
     }
 
     companion object {
