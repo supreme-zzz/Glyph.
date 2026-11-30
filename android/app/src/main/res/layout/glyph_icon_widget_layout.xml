@@ -6,13 +6,13 @@
     android:gravity="center"
     android:orientation="vertical"
     android:paddingLeft="2dp"
-    android:paddingTop="3dp"
+    android:paddingTop="1dp"
     android:paddingRight="2dp"
-    android:paddingBottom="2dp">
+    android:paddingBottom="1dp">
 
     <ImageView
         android:id="@+id/glyph_icon_widget_image"
-        android:layout_width="44dp"
+        android:layout_width="47dp"
         android:layout_height="0dp"
         android:layout_gravity="center_horizontal"
         android:layout_weight="1"
