@@ -54,7 +54,7 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
         const val EXTRA_LABEL = "com.glyph.studio.EXTRA_ICON_WIDGET_LABEL"
         const val PREFS_NAME = "glyph_icon_widgets"
         const val PREF_ICON_SCALE = "icon_widget_scale"
-        const val DEFAULT_ICON_SCALE = 94
+        const val DEFAULT_ICON_SCALE = 100
 
         fun refreshAllWidgets(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
@@ -132,12 +132,12 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val scalePct = prefs.getInt(PREF_ICON_SCALE, DEFAULT_ICON_SCALE).coerceIn(70, 100)
+                val scalePct = prefs.getInt(PREF_ICON_SCALE, DEFAULT_ICON_SCALE).coerceIn(75, 100)
                 val density = context.resources.displayMetrics.density
-                val extraPadDp = (100 - scalePct) * 0.4f
+                val extraPadDp = (100 - scalePct) * 0.45f
                 val sidePadPx = (extraPadDp * density).toInt()
                 val topPadPx = ((extraPadDp * 0.6f) * density).toInt()
-                val bottomPadDp = 10f + (100 - scalePct) * 0.25f
+                val bottomPadDp = 8f + (100 - scalePct) * 0.35f
                 val bottomPadPx = (bottomPadDp * density).toInt()
 
                 val views = RemoteViews(context.packageName, R.layout.glyph_icon_widget_layout)

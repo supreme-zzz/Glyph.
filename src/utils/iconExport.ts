@@ -1,5 +1,6 @@
 import { getContrastingTextHex } from '../data/themes';
 import { IconFilter, IconShape, IconStyleConfig } from '../types';
+import { matchImageToPlateBackground } from './plateMatch';
 
 function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -77,8 +78,11 @@ export async function renderCustomizedIconDataUrl(
 
   const paddingPx = Math.round((style.padding / 100) * size);
   const innerSize = size - paddingPx * 2;
+  const resolvedImageSrc = imageSrc
+    ? await matchImageToPlateBackground(imageSrc, style.plateColor)
+    : null;
 
-  if (imageSrc && innerSize > 0) {
+  if (resolvedImageSrc && innerSize > 0) {
     await new Promise<void>((resolve) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -131,7 +135,7 @@ export async function renderCustomizedIconDataUrl(
         resolve();
       };
       img.onerror = () => resolve();
-      img.src = imageSrc;
+      img.src = resolvedImageSrc;
     });
   } else {
     ctx.fillStyle = getContrastingTextHex(style.plateColor);

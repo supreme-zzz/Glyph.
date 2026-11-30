@@ -153,11 +153,20 @@ export function pinNativeIconWidget(payload: {
   return false;
 }
 
+export function hasNativeIconWidgetScale(): boolean {
+  try {
+    const bridge = getAndroidBridge();
+    return typeof bridge?.setIconWidgetScale === 'function';
+  } catch {
+    return false;
+  }
+}
+
 export function setNativeIconWidgetScale(scalePercent: number): boolean {
   try {
     const bridge = getAndroidBridge();
     if (typeof bridge?.setIconWidgetScale === 'function') {
-      bridge.setIconWidgetScale(Math.max(70, Math.min(100, Math.round(scalePercent))));
+      bridge.setIconWidgetScale(Math.max(75, Math.min(100, Math.round(scalePercent))));
       return true;
     }
   } catch {

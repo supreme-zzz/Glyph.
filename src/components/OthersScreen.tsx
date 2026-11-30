@@ -1,6 +1,6 @@
 import { BookmarkPlus, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { WallpaperPreset } from '../data/wallpapers';
 import {
   IconFilter,
@@ -14,6 +14,7 @@ import {
 import { pinNativeIconWidget, pinNativeShortcut } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { renderCustomizedIconDataUrl } from '../utils/iconExport';
+import { matchImageToPlateBackground } from '../utils/plateMatch';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import {
   BUILT_IN_PRESETS,
@@ -87,6 +88,22 @@ export function OthersScreen({
   const [customPresets, setCustomPresets] = useState<StylePreset[]>(() =>
     loadCustomPresets()
   );
+  const [matchedImageSrc, setMatchedImageSrc] = useState<string>(croppedImageSrc);
+
+  useEffect(() => {
+    let cancelled = false;
+    setMatchedImageSrc(croppedImageSrc);
+    void matchImageToPlateBackground(croppedImageSrc, styleConfig.plateColor).then(
+      (resolved) => {
+        if (!cancelled) {
+          setMatchedImageSrc(resolved);
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [croppedImageSrc, styleConfig.plateColor]);
 
   const allPresets = [...customPresets, ...BUILT_IN_PRESETS];
   const displayName = name.trim() || selectedApp.name;
@@ -122,7 +139,7 @@ export function OthersScreen({
 
     try {
       const dataUrl = await renderCustomizedIconDataUrl(
-        croppedImageSrc,
+        matchedImageSrc,
         styleConfig,
         displayName[0] || 'G'
       );
@@ -222,7 +239,7 @@ export function OthersScreen({
             {previewMode === 'icon' ? (
               <>
                 <FloatingIconPreview
-                  imageSrc={croppedImageSrc}
+                  imageSrc={matchedImageSrc}
                   imageVersion={1}
                   styleConfig={styleConfig}
                   selectedApp={selectedApp}
@@ -234,7 +251,7 @@ export function OthersScreen({
               </>
             ) : (
               <HomeGridPreview
-                imageSrc={croppedImageSrc}
+                imageSrc={matchedImageSrc}
                 label={displayName}
                 styleConfig={styleConfig}
                 wallpaper={activeWallpaper}
@@ -511,7 +528,7 @@ export function OthersScreen({
 
       <ShortcutCreatedSheet
         isOpen={isCreatedSheetOpen}
-        imageSrc={croppedImageSrc}
+        imageSrc={matchedImageSrc}
         exportedDataUrl={exportedDataUrl}
         pinnedNatively={pinnedNatively}
         removeWatermark={removeWatermark}

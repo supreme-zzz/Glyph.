@@ -18,6 +18,7 @@ import {
 import {
   NativeAppUpdateInfo,
   applyNativePendingUpdate,
+  hasNativeIconWidgetScale,
   isNativeBridgeAvailable,
   openNativeExternalUrl,
   readNativeAppUpdateInfo,
@@ -70,6 +71,7 @@ export function SettingsSheet({
   const [widgetIconScale, setWidgetIconScale] = useState<number>(() =>
     loadWidgetIconScale()
   );
+  const canResizeLive = !isNativeAndroid || hasNativeIconWidgetScale();
 
   const headerControls = useAnimation();
   const colorControls = useAnimation();
@@ -116,15 +118,20 @@ export function SettingsSheet({
     const repo = updateInfo?.githubRepo?.trim();
     if (!isOpen || !isNativeAndroid || !repo) return;
     let cancelled = false;
-    fetch(`https://github.com/${repo}/releases/download/latest/version.json?t=${Date.now()}`, {
+    fetch(`https://api.github.com/repos/${repo}/releases/tags/latest`, {
       cache: 'no-store',
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { nativeCode?: number; versionName?: string } | null) => {
-        if (cancelled || !data || typeof data.nativeCode !== 'number') return;
+      .then((data: { body?: string } | null) => {
+        if (cancelled || !data?.body) return;
+        const codeMatch = data.body.match(/\[nativeCode:(\d+)\]/);
+        if (!codeMatch) return;
+        const nativeCode = Number(codeMatch[1]);
+        if (!Number.isFinite(nativeCode)) return;
+        const nameMatch = data.body.match(/\[versionName:([^\]]+)\]/);
         setRemoteNativeMeta({
-          nativeCode: data.nativeCode,
-          versionName: data.versionName || `1.0.${data.nativeCode}`,
+          nativeCode,
+          versionName: nameMatch?.[1] || `1.0.${nativeCode}`,
         });
       })
       .catch(() => {
@@ -515,7 +522,7 @@ export function SettingsSheet({
                     </div>
                     <input
                       type="range"
-                      min={70}
+                      min={75}
                       max={100}
                       step={1}
                       value={widgetIconScale}
@@ -531,6 +538,11 @@ export function SettingsSheet({
                       <span>Compact</span>
                       <span>Full cell</span>
                     </div>
+                    {!canResizeLive && (
+                      <p className="mt-2 text-[11px] font-medium text-amber-300/90">
+                        Install the latest APK below to enable live icon sizing & full-size widgets.
+                      </p>
+                    )}
                   </div>
                 )}
               </section>

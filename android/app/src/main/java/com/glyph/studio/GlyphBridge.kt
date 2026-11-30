@@ -656,12 +656,12 @@ class GlyphBridge(
     fun getIconWidgetScale(): Int {
         return context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
             .getInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, GlyphIconWidgetProvider.DEFAULT_ICON_SCALE)
-            .coerceIn(70, 100)
+            .coerceIn(75, 100)
     }
 
     @JavascriptInterface
     fun setIconWidgetScale(scalePercent: Int): Boolean {
-        val clamped = scalePercent.coerceIn(70, 100)
+        val clamped = scalePercent.coerceIn(75, 100)
         context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, clamped)

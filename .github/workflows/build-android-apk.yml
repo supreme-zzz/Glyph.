@@ -86,10 +86,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          NOTES="Automatic rolling build for OTA web updates and direct APK install. [nativeCode:${GITHUB_RUN_NUMBER}] [versionName:1.0.${GITHUB_RUN_NUMBER}]"
           if ! gh release view latest >/dev/null 2>&1; then
             gh release create latest \
               --title "Glyph Latest Build" \
-              --notes "Automatic rolling build for OTA web updates and direct APK install (no ZIP extraction required)."
+              --notes "$NOTES"
+          else
+            gh release edit latest --notes "$NOTES" || true
           fi
           gh release upload latest \
             release-assets/Glyph-Studio.apk \
