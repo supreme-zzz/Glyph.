@@ -7,8 +7,8 @@
 
     <ImageView
         android:id="@+id/glyph_icon_widget_image"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:layout_gravity="top|center_horizontal"
         android:contentDescription="App icon"
         android:scaleType="fitCenter" />

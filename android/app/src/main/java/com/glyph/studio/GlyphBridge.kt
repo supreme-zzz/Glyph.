@@ -653,6 +653,26 @@ class GlyphBridge(
     }
 
     @JavascriptInterface
+    fun getIconWidgetScale(): Int {
+        return context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, GlyphIconWidgetProvider.DEFAULT_ICON_SCALE)
+            .coerceIn(70, 100)
+    }
+
+    @JavascriptInterface
+    fun setIconWidgetScale(scalePercent: Int): Boolean {
+        val clamped = scalePercent.coerceIn(70, 100)
+        context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, clamped)
+            .apply()
+        mainHandler.post {
+            GlyphIconWidgetProvider.refreshAllWidgets(context)
+        }
+        return true
+    }
+
+    @JavascriptInterface
     fun pinWidget(payloadJson: String): Boolean {
         return try {
             val mgr = AppWidgetManager.getInstance(context)

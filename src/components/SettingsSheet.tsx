@@ -21,10 +21,12 @@ import {
   isNativeBridgeAvailable,
   openNativeExternalUrl,
   readNativeAppUpdateInfo,
+  setNativeIconWidgetScale,
   triggerNativeUpdateCheck,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
+import { loadWidgetIconScale, saveWidgetIconScale } from '../utils/watermarkStorage';
 
 interface SettingsSheetProps {
   isOpen: boolean;
@@ -65,6 +67,9 @@ export function SettingsSheet({
     nativeCode: number;
     versionName: string;
   } | null>(null);
+  const [widgetIconScale, setWidgetIconScale] = useState<number>(() =>
+    loadWidgetIconScale()
+  );
 
   const headerControls = useAnimation();
   const colorControls = useAnimation();
@@ -497,6 +502,37 @@ export function SettingsSheet({
                     />
                   </div>
                 </button>
+
+                {removeWatermark && (
+                  <div className="mt-2.5 rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] px-4 py-3.5">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[12px] font-semibold text-zinc-200">
+                        Watermark-free icon size
+                      </span>
+                      <span className="font-mono text-[12px] font-bold text-zinc-300 tabular-nums">
+                        {widgetIconScale}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={70}
+                      max={100}
+                      step={1}
+                      value={widgetIconScale}
+                      aria-label="Watermark-free icon size"
+                      onChange={(e) => {
+                        const next = saveWidgetIconScale(Number(e.target.value));
+                        setWidgetIconScale(next);
+                        setNativeIconWidgetScale(next);
+                      }}
+                      className="glyph-slider w-full cursor-pointer"
+                    />
+                    <div className="mt-1.5 flex justify-between text-[10px] text-zinc-500">
+                      <span>Compact</span>
+                      <span>Full cell</span>
+                    </div>
+                  </div>
+                )}
               </section>
 
               {isNativeAndroid && updateInfo && (() => {

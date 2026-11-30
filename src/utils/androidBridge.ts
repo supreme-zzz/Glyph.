@@ -11,6 +11,8 @@ interface AndroidBridgeInterface {
   checkAndInstallUpdate?: () => boolean | void;
   applyPendingUpdate?: () => boolean | void;
   openExternalUrl?: (url: string) => boolean | void;
+  setIconWidgetScale?: (scalePercent: number) => boolean | void;
+  getIconWidgetScale?: () => number;
 }
 
 export interface NativeAppUpdateInfo {
@@ -144,6 +146,19 @@ export function pinNativeIconWidget(payload: {
     if (typeof bridge?.pinIconAsWidget === 'function') {
       const result = bridge.pinIconAsWidget(JSON.stringify(payload));
       return result !== false;
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return false;
+}
+
+export function setNativeIconWidgetScale(scalePercent: number): boolean {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.setIconWidgetScale === 'function') {
+      bridge.setIconWidgetScale(Math.max(70, Math.min(100, Math.round(scalePercent))));
+      return true;
     }
   } catch {
     // Ignore outside native wrapper
