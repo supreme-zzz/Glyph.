@@ -3,17 +3,19 @@
     android:id="@+id/glyph_icon_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:gravity="center_horizontal|top"
+    android:gravity="center"
     android:orientation="vertical"
-    android:paddingLeft="4dp"
-    android:paddingTop="2dp"
-    android:paddingRight="4dp"
+    android:paddingLeft="2dp"
+    android:paddingTop="3dp"
+    android:paddingRight="2dp"
     android:paddingBottom="2dp">
 
     <ImageView
         android:id="@+id/glyph_icon_widget_image"
-        android:layout_width="50dp"
-        android:layout_height="50dp"
+        android:layout_width="44dp"
+        android:layout_height="0dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_weight="1"
         android:contentDescription="App icon"
         android:scaleType="fitCenter" />
 

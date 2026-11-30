@@ -94,6 +94,9 @@ class GlyphBridge(
     private var apkUpdateUrl: String = ""
 
     @Volatile
+    private var apkUpdateVersionName: String = ""
+
+    @Volatile
     private var isUpdateTaskRunning: Boolean = false
 
     private fun drawableToBase64(drawable: Drawable): String {
@@ -221,6 +224,10 @@ class GlyphBridge(
 
                 if (remoteNativeCode > BuildConfig.VERSION_CODE) {
                     apkUpdateUrl = "https://github.com/$repo/releases/download/latest/Glyph-Studio.apk"
+                    apkUpdateVersionName = remoteVersionName
+                } else {
+                    apkUpdateUrl = ""
+                    apkUpdateVersionName = ""
                 }
 
                 if (remoteSha.isBlank() || remoteSha == activeBundleSha()) {
@@ -335,7 +342,12 @@ class GlyphBridge(
 
                 updatePrefs.edit().putString("ota_sha", remoteSha).apply()
                 hasPendingReload = true
-                publishUpdateState("ready", "Update $remoteSha ready — tap Reload to apply")
+                val readyMsg = if (apkUpdateUrl.isNotBlank()) {
+                    "Web update $remoteSha ready — also tap Get latest APK ($apkUpdateVersionName) for native icon fixes"
+                } else {
+                    "Update $remoteSha ready — tap Reload to apply"
+                }
+                publishUpdateState("ready", readyMsg)
             } catch (e: Exception) {
                 if (silent) {
                     publishUpdateState("idle", "")
@@ -371,7 +383,12 @@ class GlyphBridge(
     @JavascriptInterface
     fun applyPendingUpdate(): Boolean {
         hasPendingReload = false
-        publishUpdateState("up_to_date", "Updated to ${activeBundleSha()}!")
+        val postReloadMsg = if (apkUpdateUrl.isNotBlank()) {
+            "Web updated (${activeBundleSha()}) — tap Get latest APK ($apkUpdateVersionName) for native fixes"
+        } else {
+            "Updated to ${activeBundleSha()}!"
+        }
+        publishUpdateState("up_to_date", postReloadMsg)
         mainHandler.post {
             webViewProvider()?.apply {
                 clearCache(true)

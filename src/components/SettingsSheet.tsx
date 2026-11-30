@@ -61,6 +61,10 @@ export function SettingsSheet({
   const [updateInfo, setUpdateInfo] = useState<NativeAppUpdateInfo | null>(() =>
     isNativeAndroid ? readNativeAppUpdateInfo() : null
   );
+  const [remoteNativeMeta, setRemoteNativeMeta] = useState<{
+    nativeCode: number;
+    versionName: string;
+  } | null>(null);
 
   const headerControls = useAnimation();
   const colorControls = useAnimation();
@@ -102,6 +106,29 @@ export function SettingsSheet({
     }, 500);
     return () => window.clearInterval(timer);
   }, [isOpen, isNativeAndroid, updateInfo?.status]);
+
+  useEffect(() => {
+    const repo = updateInfo?.githubRepo?.trim();
+    if (!isOpen || !isNativeAndroid || !repo) return;
+    let cancelled = false;
+    fetch(`https://github.com/${repo}/releases/download/latest/version.json?t=${Date.now()}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { nativeCode?: number; versionName?: string } | null) => {
+        if (cancelled || !data || typeof data.nativeCode !== 'number') return;
+        setRemoteNativeMeta({
+          nativeCode: data.nativeCode,
+          versionName: data.versionName || `1.0.${data.nativeCode}`,
+        });
+      })
+      .catch(() => {
+        // Ignore network errors cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isNativeAndroid, updateInfo?.githubRepo]);
 
   useEffect(() => {
     if (!isOpen || replayCount === 0) return;
@@ -450,7 +477,7 @@ export function SettingsSheet({
                       Remove watermark
                     </div>
                     <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">
-                      Pins icons cleanly without the corner Glyph badge
+                      Pins icons cleanly with app label & no corner Glyph badge
                     </div>
                   </div>
                   <div
@@ -472,94 +499,119 @@ export function SettingsSheet({
                 </button>
               </section>
 
-              {isNativeAndroid && updateInfo && (
-                <section className="border-t border-white/[0.08] pt-5">
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-zinc-200">
-                      App updates
-                    </span>
-                    <span className="truncate font-mono text-[11px] text-zinc-400">
-                      v{updateInfo.versionName} · {updateInfo.activeSha}
-                    </span>
-                  </div>
+              {isNativeAndroid && updateInfo && (() => {
+                const hasNewerApk =
+                  Boolean(updateInfo.apkUrl) ||
+                  (remoteNativeMeta !== null &&
+                    remoteNativeMeta.nativeCode > updateInfo.versionCode);
+                const apkLabel =
+                  remoteNativeMeta && hasNewerApk
+                    ? `Get APK ${remoteNativeMeta.versionName}`
+                    : 'Get latest APK';
 
-                  <div className="rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] p-3.5">
-                    <p className="text-[12px] leading-relaxed text-zinc-300">
-                      {updateInfo.message ||
-                        (updateInfo.githubRepo
-                          ? `Connected to ${updateInfo.githubRepo}. Tap Check for updates to pull the latest release.`
-                          : 'Updates automatically in the background whenever a new release is pushed.')}
-                    </p>
+                return (
+                  <section className="border-t border-white/[0.08] pt-5">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-semibold text-zinc-200">
+                        App updates
+                      </span>
+                      <span className="truncate font-mono text-[11px] text-zinc-400">
+                        v{updateInfo.versionName} · {updateInfo.activeSha}
+                      </span>
+                    </div>
 
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {updateInfo.hasPendingReload ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('success');
-                            applyNativePendingUpdate();
-                          }}
-                          style={{
-                            backgroundColor: themeAccent.hex,
-                            color: themeAccent.onAccentHex,
-                          }}
-                          className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-4 text-[13px] font-bold"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-                          <span>Reload to apply update</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={
-                            updateInfo.status === 'checking' ||
-                            updateInfo.status === 'downloading'
-                          }
-                          onClick={() => {
-                            triggerHaptic('light');
-                            triggerNativeUpdateCheck();
-                            setUpdateInfo(readNativeAppUpdateInfo());
-                          }}
-                          className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.06] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-white/[0.12] disabled:opacity-50"
-                        >
-                          <RefreshCw
-                            className={`h-3.5 w-3.5 shrink-0 ${
+                    <div className="rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] p-3.5">
+                      <p className="text-[12px] leading-relaxed text-zinc-300">
+                        {hasNewerApk
+                          ? `New APK ${remoteNativeMeta?.versionName || ''} is ready — install it for icon labels, normal icon size & sharper app scans (in-app updates only update menus).`
+                          : updateInfo.message ||
+                            (updateInfo.githubRepo
+                              ? `Connected to ${updateInfo.githubRepo}. Tap Check for updates to pull the latest release.`
+                              : 'Updates automatically in the background whenever a new release is pushed.')}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {updateInfo.hasPendingReload ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('success');
+                              applyNativePendingUpdate();
+                            }}
+                            style={{
+                              backgroundColor: themeAccent.hex,
+                              color: themeAccent.onAccentHex,
+                            }}
+                            className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-4 text-[13px] font-bold"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                            <span>Reload to apply update</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={
                               updateInfo.status === 'checking' ||
                               updateInfo.status === 'downloading'
-                                ? 'animate-spin'
-                                : ''
-                            }`}
-                          />
-                          <span>
-                            {updateInfo.status === 'checking'
-                              ? 'Checking…'
-                              : updateInfo.status === 'downloading'
-                              ? 'Downloading…'
-                              : 'Check for updates'}
-                          </span>
-                        </button>
-                      )}
+                            }
+                            onClick={() => {
+                              triggerHaptic('light');
+                              triggerNativeUpdateCheck();
+                              setUpdateInfo(readNativeAppUpdateInfo());
+                            }}
+                            className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.06] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-white/[0.12] disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                updateInfo.status === 'checking' ||
+                                updateInfo.status === 'downloading'
+                                  ? 'animate-spin'
+                                  : ''
+                              }`}
+                            />
+                            <span>
+                              {updateInfo.status === 'checking'
+                                ? 'Checking…'
+                                : updateInfo.status === 'downloading'
+                                ? 'Downloading…'
+                                : 'Check for updates'}
+                            </span>
+                          </button>
+                        )}
 
-                      {(updateInfo.apkUrl || updateInfo.githubRepo) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('medium');
-                            const url =
-                              updateInfo.apkUrl ||
-                              `https://github.com/${updateInfo.githubRepo}/releases/download/latest/Glyph-Studio.apk`;
-                            openNativeExternalUrl(url);
-                          }}
-                          className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.04] px-3.5 text-[12px] font-semibold text-zinc-200 hover:bg-white/[0.1]"
-                        >
-                          <Download className="h-3.5 w-3.5 shrink-0" />
-                          <span>Get latest APK</span>
-                        </button>
-                      )}
+                        {(updateInfo.apkUrl || updateInfo.githubRepo) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('medium');
+                              const url =
+                                updateInfo.apkUrl ||
+                                `https://github.com/${updateInfo.githubRepo}/releases/download/latest/Glyph-Studio.apk`;
+                              openNativeExternalUrl(url);
+                            }}
+                            style={
+                              hasNewerApk && !updateInfo.hasPendingReload
+                                ? {
+                                    backgroundColor: themeAccent.hex,
+                                    color: themeAccent.onAccentHex,
+                                  }
+                                : undefined
+                            }
+                            className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-3.5 text-[12px] ${
+                              hasNewerApk && !updateInfo.hasPendingReload
+                                ? 'font-bold'
+                                : 'border border-white/[0.12] bg-white/[0.04] font-semibold text-zinc-200 hover:bg-white/[0.1]'
+                            }`}
+                          >
+                            <Download className="h-3.5 w-3.5 shrink-0" />
+                            <span>{apkLabel}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </section>
-              )}
+                  </section>
+                );
+              })()}
             </div>
 
             <motion.div
