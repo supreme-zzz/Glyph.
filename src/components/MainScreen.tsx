@@ -94,7 +94,18 @@ export function MainScreen({
               style={{ animationDuration: `${(6.4 * durationScale).toFixed(2)}s` }}
             />
           )}
-          <div className="relative flex items-center gap-2.5 rounded-[26px] border border-white/[0.2] bg-[#101013]/90 p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.18)]">
+          <div className="relative flex items-center gap-2.5 overflow-hidden rounded-[26px] border border-white/[0.2] bg-[#101013]/90 p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.18)]">
+            {animationStyle !== 'minimal' && (
+              <span
+                aria-hidden="true"
+                className="animate-button-shine pointer-events-none absolute inset-y-0 left-0 w-20"
+                style={{
+                  animationDuration: `${(4.2 * durationScale).toFixed(2)}s`,
+                  background:
+                    'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.16) 50%, transparent 100%)',
+                }}
+              />
+            )}
             <div
               style={{
                 backgroundColor: themeAccent.hex,
@@ -150,7 +161,20 @@ export function MainScreen({
             }}
             className="relative flex min-h-[76px] w-full cursor-pointer items-center justify-between overflow-hidden rounded-[24px] px-5 py-4 text-left transition-opacity duration-150 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            {animationStyle !== 'minimal' && (
+              <span
+                aria-hidden="true"
+                className="animate-button-shine pointer-events-none absolute inset-y-0 left-0 w-28"
+                style={{
+                  animationDuration: `${(3.4 * durationScale).toFixed(2)}s`,
+                  background:
+                    themeAccent.onAccentHex === '#0b0b0c'
+                      ? 'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.08) 40%, rgba(255,255,255,0.7) 56%, transparent 100%)'
+                      : 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.32) 50%, transparent 100%)',
+                }}
+              />
+            )}
+            <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3.5">
               <div
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px]"
                 style={{
@@ -187,7 +211,19 @@ export function MainScreen({
               }}
               className="relative flex min-h-[96px] min-w-0 w-full cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border border-white/[0.16] bg-[#111114]/92 p-4 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
-              <div className="flex w-full items-center justify-between">
+              {animationStyle !== 'minimal' && (
+                <span
+                  aria-hidden="true"
+                  className="animate-button-shine pointer-events-none absolute inset-y-0 left-0 w-20"
+                  style={{
+                    animationDuration: `${(4.0 * durationScale).toFixed(2)}s`,
+                    animationDelay: '0.6s',
+                    background:
+                      'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.12) 50%, transparent 100%)',
+                  }}
+                />
+              )}
+              <div className="relative z-10 flex w-full items-center justify-between">
                 <Settings className="h-5 w-5 shrink-0 text-zinc-200" strokeWidth={2.1} />
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" strokeWidth={2.1} />
               </div>
@@ -213,7 +249,19 @@ export function MainScreen({
               }}
               className="relative flex min-h-[96px] min-w-0 w-full cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border border-white/[0.16] bg-[#111114]/92 p-4 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
-              <div className="flex w-full items-center justify-between">
+              {animationStyle !== 'minimal' && (
+                <span
+                  aria-hidden="true"
+                  className="animate-button-shine pointer-events-none absolute inset-y-0 left-0 w-20"
+                  style={{
+                    animationDuration: `${(4.0 * durationScale).toFixed(2)}s`,
+                    animationDelay: '1.1s',
+                    background:
+                      'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.12) 50%, transparent 100%)',
+                  }}
+                />
+              )}
+              <div className="relative z-10 flex w-full items-center justify-between">
                 <LayoutGrid className="h-5 w-5 shrink-0 text-zinc-200" strokeWidth={2.1} />
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" strokeWidth={2.1} />
               </div>
@@ -240,7 +288,19 @@ export function MainScreen({
             }}
             className="relative flex min-h-[64px] min-w-0 w-full cursor-pointer items-center justify-between overflow-hidden rounded-[22px] border border-white/[0.16] bg-[#111114]/92 px-5 py-3.5 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            {animationStyle !== 'minimal' && (
+              <span
+                aria-hidden="true"
+                className="animate-button-shine pointer-events-none absolute inset-y-0 left-0 w-24"
+                style={{
+                  animationDuration: `${(4.2 * durationScale).toFixed(2)}s`,
+                  animationDelay: '1.6s',
+                  background:
+                    'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.11) 50%, transparent 100%)',
+                }}
+              />
+            )}
+            <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3.5">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] border border-white/[0.12] bg-white/[0.06]">
                 <Rocket className="h-4.5 w-4.5 text-zinc-200" strokeWidth={2.1} />
               </div>
