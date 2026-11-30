@@ -450,7 +450,7 @@ export function SettingsSheet({
                       Remove watermark
                     </div>
                     <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">
-                      Pins icons cleanly without the corner Glyph badge &amp; hides studio marks
+                      Pins icons cleanly without the corner Glyph badge
                     </div>
                   </div>
                   <div
@@ -540,12 +540,15 @@ export function SettingsSheet({
                         </button>
                       )}
 
-                      {updateInfo.apkUrl && (
+                      {(updateInfo.apkUrl || updateInfo.githubRepo) && (
                         <button
                           type="button"
                           onClick={() => {
                             triggerHaptic('medium');
-                            openNativeExternalUrl(updateInfo.apkUrl);
+                            const url =
+                              updateInfo.apkUrl ||
+                              `https://github.com/${updateInfo.githubRepo}/releases/download/latest/Glyph-Studio.apk`;
+                            openNativeExternalUrl(url);
                           }}
                           className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.04] px-3.5 text-[12px] font-semibold text-zinc-200 hover:bg-white/[0.1]"
                         >

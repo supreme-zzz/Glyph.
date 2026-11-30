@@ -9,7 +9,8 @@ export type ScreenMode =
   | 'widgetEditor'
   | 'themes'
   | 'createTheme'
-  | 'community';
+  | 'community'
+  | 'launch';
 
 export type OthersTab = 'widgets' | 'saved';
 

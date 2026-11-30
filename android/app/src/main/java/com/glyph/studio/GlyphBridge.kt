@@ -226,6 +226,11 @@ class GlyphBridge(
                 if (remoteSha.isBlank() || remoteSha == activeBundleSha()) {
                     if (hasPendingReload) {
                         publishUpdateState("ready", "Update ready — tap Reload to apply")
+                    } else if (remoteNativeCode > BuildConfig.VERSION_CODE) {
+                        publishUpdateState(
+                            "up_to_date",
+                            "Web up to date (${activeBundleSha()}) — new APK $remoteVersionName ready for native fixes"
+                        )
                     } else {
                         publishUpdateState("up_to_date", "Up to date (${BuildConfig.VERSION_NAME} · ${activeBundleSha()})")
                     }

@@ -13,6 +13,7 @@ import { CreateThemeScreen } from './components/CreateThemeScreen';
 import { CropScreen } from './components/CropScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GalleryPromptScreen } from './components/GalleryPromptScreen';
+import { LaunchScreen } from './components/LaunchScreen';
 import { MainScreen } from './components/MainScreen';
 import { OthersScreen } from './components/OthersScreen';
 import { SettingsSheet } from './components/SettingsSheet';
@@ -523,7 +524,6 @@ export default function App() {
                   <WelcomeSplash
                     key="welcome-splash"
                     themeAccent={themeAccent}
-                    hideWatermark={removeWatermark}
                     onFinish={() => setShowSplash(false)}
                   />
                 )}
@@ -544,6 +544,7 @@ export default function App() {
                       setOthersTab('widgets');
                       goForward('widgets');
                     }}
+                    onOpenLaunch={() => goForward('launch')}
                   />
                 )}
 
@@ -768,6 +769,18 @@ export default function App() {
                     onSaveCopyToOthers={handleSaveTheme}
                     onMarkPublished={handleMarkThemePublished}
                     onOpenCreate={handleOpenNewCreateTheme}
+                  />
+                )}
+
+                {screen === 'launch' && (
+                  <LaunchScreen
+                    key="launch-screen"
+                    direction={direction}
+                    themeAccent={themeAccent}
+                    onBack={() => {
+                      void goBack();
+                    }}
+                    onMainMenu={goMainMenu}
                   />
                 )}
               </AnimatePresence>

@@ -2,6 +2,7 @@ import {
   ChevronRight,
   ImagePlus,
   LayoutGrid,
+  Rocket,
   Settings,
   Sparkles,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ interface MainScreenProps {
   onOpenReplace: () => void;
   onOpenSettings: () => void;
   onOpenOthers: () => void;
+  onOpenLaunch: () => void;
 }
 
 export function MainScreen({
@@ -32,6 +34,7 @@ export function MainScreen({
   onOpenReplace,
   onOpenSettings,
   onOpenOthers,
+  onOpenLaunch,
 }: MainScreenProps) {
   const {
     screenVariants,
@@ -224,6 +227,34 @@ export function MainScreen({
               </div>
             </motion.button>
           </div>
+
+          <motion.button
+            type="button"
+            initial={getElementInitial(animationStyle, 6)}
+            animate={getElementAnimate(animationStyle, animationSpeed, 6)}
+            whileTap={{ scale: animationStyle === 'bounce' ? 0.92 : 0.97 }}
+            transition={tapTransition}
+            onClick={() => {
+              triggerHaptic('light');
+              onOpenLaunch();
+            }}
+            className="relative flex min-h-[64px] min-w-0 w-full cursor-pointer items-center justify-between overflow-hidden rounded-[22px] border border-white/[0.16] bg-[#111114]/92 px-5 py-3.5 text-left text-white shadow-[0_14px_34px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors hover:border-white/[0.26] hover:bg-[#16161a]/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] border border-white/[0.12] bg-white/[0.06]">
+                <Rocket className="h-4.5 w-4.5 text-zinc-200" strokeWidth={2.1} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[16px] font-bold tracking-[-0.01em]">
+                  Launch
+                </div>
+                <div className="truncate text-[11px] font-medium text-zinc-400">
+                  Launcher hub
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" strokeWidth={2.1} />
+          </motion.button>
         </div>
 
         {hasSavedItems && (

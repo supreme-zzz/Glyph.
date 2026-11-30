@@ -222,6 +222,10 @@ export function openNativeExternalUrl(url: string): boolean {
   } catch {
     // Ignore outside native wrapper
   }
+  if (typeof window !== 'undefined' && url) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return true;
+  }
   return false;
 }
 

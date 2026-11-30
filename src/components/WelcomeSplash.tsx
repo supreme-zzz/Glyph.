@@ -5,21 +5,16 @@ import { ThemeAccent } from '../types';
 
 interface WelcomeSplashProps {
   themeAccent: ThemeAccent;
-  hideWatermark?: boolean;
   onFinish: () => void;
 }
 
 const SPLASH_SUBTITLES = [
   'made by supreme-zzz',
   'Glyph Studio',
-  'Glyphed',
+  'Glyphed!',
 ] as const;
 
-export function WelcomeSplash({
-  themeAccent,
-  hideWatermark = false,
-  onFinish,
-}: WelcomeSplashProps) {
+export function WelcomeSplash({ themeAccent, onFinish }: WelcomeSplashProps) {
   const [subtitle] = useState<string>(
     () => SPLASH_SUBTITLES[Math.floor(Math.random() * SPLASH_SUBTITLES.length)]
   );
@@ -93,16 +88,14 @@ export function WelcomeSplash({
         Welcome to Glyph
       </motion.h1>
 
-      {!hideWatermark && (
-        <motion.p
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-1.5 text-[13px] font-medium tracking-[0.01em] text-zinc-400"
-        >
-          {subtitle}
-        </motion.p>
-      )}
+      <motion.p
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, delay: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        className="mt-1.5 text-[13px] font-medium tracking-[0.01em] text-zinc-400"
+      >
+        {subtitle}
+      </motion.p>
 
       {/* GPU-only progress sweep bar (~3.3s) */}
       <div className="mt-7 h-[3px] w-44 overflow-hidden rounded-full bg-white/[0.1]">
