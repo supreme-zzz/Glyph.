@@ -15,7 +15,7 @@ import java.io.File
 class GlyphIconWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context)
+        super.onReceive(context, intent)
         if (intent.action == ACTION_ICON_PINNED) {
             val appWidgetId = intent.getIntExtra(
                 AppWidgetManager.EXTRA_APPWIDGET_ID,
