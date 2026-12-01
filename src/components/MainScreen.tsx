@@ -18,7 +18,6 @@ interface MainScreenProps {
   themeAccent: ThemeAccent;
   savedIconsCount?: number;
   savedWidgetsCount?: number;
-  savedThemesCount?: number;
   onOpenReplace: () => void;
   onOpenSettings: () => void;
   onOpenOthers: () => void;
@@ -30,7 +29,6 @@ export function MainScreen({
   themeAccent,
   savedIconsCount = 0,
   savedWidgetsCount = 0,
-  savedThemesCount = 0,
   onOpenReplace,
   onOpenSettings,
   onOpenOthers,
@@ -50,8 +48,7 @@ export function MainScreen({
     damping: animationStyle === 'bounce' ? 16 : 28,
   };
 
-  const hasSavedItems =
-    savedIconsCount > 0 || savedWidgetsCount > 0 || savedThemesCount > 0;
+  const hasSavedItems = savedIconsCount > 0 || savedWidgetsCount > 0;
 
   return (
     <motion.main
@@ -139,7 +136,7 @@ export function MainScreen({
           animate={getElementAnimate(animationStyle, animationSpeed, 2)}
           className="mt-2 text-[15px] font-medium tracking-[-0.005em] text-zinc-400"
         >
-          Custom icons, widgets & themes
+          Custom icons & widgets
         </motion.p>
 
         {/* Clean 3-Button Main Menu: Replace · Settings · Others */}
@@ -270,7 +267,7 @@ export function MainScreen({
                   Others
                 </div>
                 <div className="truncate text-[11px] font-medium text-zinc-400">
-                  Themes · Widgets · More
+                  Widgets & saved
                 </div>
               </div>
             </motion.button>
@@ -325,9 +322,7 @@ export function MainScreen({
           >
             {savedIconsCount} {savedIconsCount === 1 ? 'icon' : 'icons'}
             <span aria-hidden="true"> · </span>
-            {savedWidgetsCount} {savedWidgetsCount === 1 ? 'widget' : 'widgets'}
-            <span aria-hidden="true"> · </span>
-            {savedThemesCount} {savedThemesCount === 1 ? 'theme' : 'themes'} saved
+            {savedWidgetsCount} {savedWidgetsCount === 1 ? 'widget' : 'widgets'} saved
           </motion.p>
         )}
       </div>

@@ -8,8 +8,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmbientBlobs } from './components/AmbientBlobs';
 import { AppListScreen } from './components/AppListScreen';
 import { BatchPackScreen } from './components/BatchPackScreen';
-import { CommunityScreen } from './components/CommunityScreen';
-import { CreateThemeScreen } from './components/CreateThemeScreen';
 import { CropScreen } from './components/CropScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GalleryPromptScreen } from './components/GalleryPromptScreen';
@@ -17,11 +15,9 @@ import { LaunchScreen } from './components/LaunchScreen';
 import { MainScreen } from './components/MainScreen';
 import { OthersScreen } from './components/OthersScreen';
 import { SettingsSheet } from './components/SettingsSheet';
-import { ThemesScreen } from './components/ThemesScreen';
 import { WelcomeSplash } from './components/WelcomeSplash';
 import { WidgetEditorScreen } from './components/WidgetEditorScreen';
 import { WidgetsHubScreen } from './components/WidgetsHubScreen';
-import { AuthProvider } from './context/AuthContext';
 import { MotionSettingsProvider } from './context/MotionSettingsContext';
 import {
   loadSavedAnimationSpeed,
@@ -39,13 +35,11 @@ import {
 import {
   WALLPAPER_PRESETS,
   WallpaperPreset,
-  wallpaperConfigToPreset,
 } from './data/wallpapers';
 import { createDefaultWidgetConfig } from './data/widgets';
 import {
   AnimationSpeedId,
   AnimationStyleId,
-  GlyphTheme,
   IconStyleConfig,
   InstalledApp,
   OthersTab,
@@ -62,12 +56,8 @@ import {
   saveShortcutToHistory,
 } from './utils/shortcutsStorage';
 import {
-  deleteSavedTheme,
   loadCustomWallpaperPresetJson,
-  loadSavedThemes,
-  markThemePublished,
   saveCustomWallpaperPresetJson,
-  saveThemeToLibrary,
 } from './utils/themesStorage';
 import {
   deleteSavedWidget,
@@ -150,7 +140,6 @@ export default function App() {
   const [activeWallpaper, setActiveWallpaper] = useState<WallpaperPreset>(() =>
     loadSavedWallpaper()
   );
-  const [activeThemeName, setActiveThemeName] = useState<string | undefined>(undefined);
   const [removeWatermark, setRemoveWatermark] = useState<boolean>(() =>
     loadRemoveWatermark()
   );
@@ -163,9 +152,6 @@ export default function App() {
   const [savedWidgets, setSavedWidgets] = useState<WidgetConfig[]>(() =>
     loadSavedWidgets()
   );
-  const [savedThemes, setSavedThemes] = useState<GlyphTheme[]>(() =>
-    loadSavedThemes()
-  );
 
   const [selectedApp, setSelectedApp] = useState<InstalledApp>(INSTALLED_APPS[0]);
   const [batchApps, setBatchApps] = useState<InstalledApp[]>([]);
@@ -173,60 +159,10 @@ export default function App() {
   const [cropTarget, setCropTarget] = useState<'icon' | 'widget'>('icon');
   const [croppedImageSrc, setCroppedImageSrc] = useState<string>('');
   const [shortcutName, setShortcutName] = useState<string>(INSTALLED_APPS[0].name);
-  const [defaultIconStyle, setDefaultIconStyle] = useState<IconStyleConfig>(DEFAULT_STYLE);
   const [styleConfig, setStyleConfig] = useState<IconStyleConfig>(DEFAULT_STYLE);
 
   const [activeWidget, setActiveWidget] = useState<WidgetConfig>(() =>
     createDefaultWidgetConfig('clock')
-  );
-
-  const buildThemeFromCurrentSetup = useCallback(
-    (name = `My Setup ${savedThemes.length + 1}`): GlyphTheme => {
-      const now = Date.now();
-      return {
-        id: `theme-${now}`,
-        name,
-        description: '',
-        vibe: 'minimal',
-        wallpaper: activeWallpaper.customConfig
-          ? activeWallpaper.customConfig
-          : {
-              mode: 'preset',
-              presetId: activeWallpaper.id,
-              baseHex: '#000000',
-              glow1Hex: themeAccent.hex,
-              glow2Hex: '#52525b',
-              photoDataUrl: '',
-            },
-        accentId: themeId,
-        accentHex: themeAccent.hex,
-        animationStyle,
-        animationSpeed,
-        iconStyle: { ...defaultIconStyle },
-        widgetSurface: activeWidget.surface,
-        widgetFont: activeWidget.fontStyle,
-        widgetCorners: activeWidget.corners,
-        widgetType:
-          activeWidget.type === 'photo' ? 'clock' : activeWidget.type,
-        widgetQuote: activeWidget.noteBody || 'Stay sharp.',
-        createdAt: now,
-        updatedAt: now,
-      };
-    },
-    [
-      savedThemes.length,
-      activeWallpaper,
-      themeAccent.hex,
-      themeId,
-      animationStyle,
-      animationSpeed,
-      defaultIconStyle,
-      activeWidget,
-    ]
-  );
-
-  const [themeDraft, setThemeDraft] = useState<GlyphTheme>(() =>
-    buildThemeFromCurrentSetup('New Theme')
   );
 
   const navHistoryRef = useRef<ScreenMode[]>([]);
@@ -331,38 +267,6 @@ export default function App() {
     }
   }, []);
 
-  const handleApplyGlyphTheme = useCallback(
-    (theme: GlyphTheme) => {
-      // Apply accent
-      setThemeId(theme.accentId);
-      setCustomAccentHex(theme.accentHex);
-      saveThemeId(theme.accentId, theme.accentHex);
-
-      // Apply wallpaper
-      const wpPreset = wallpaperConfigToPreset(theme.wallpaper, theme.name);
-      handleApplyWallpaper(wpPreset);
-
-      // Apply motion
-      setAnimationStyle(theme.animationStyle);
-      saveAnimationStyle(theme.animationStyle);
-      setAnimationSpeed(theme.animationSpeed);
-      saveAnimationSpeed(theme.animationSpeed);
-      setReplayCount((c) => c + 1);
-
-      // Apply default icon & widget look
-      setDefaultIconStyle(theme.iconStyle);
-      setStyleConfig(theme.iconStyle);
-      setActiveWidget((prev) => ({
-        ...prev,
-        surface: theme.widgetSurface,
-        fontStyle: theme.widgetFont,
-        corners: theme.widgetCorners,
-      }));
-      setActiveThemeName(theme.name);
-    },
-    [handleApplyWallpaper]
-  );
-
   const handleScanComplete = useCallback(() => {
     setHasScanned(true);
   }, []);
@@ -452,62 +356,9 @@ export default function App() {
     setSavedWidgets(saveWidgetToLibrary(widget));
   }, []);
 
-  const handleOpenNewCreateTheme = useCallback(() => {
-    setThemeDraft(buildThemeFromCurrentSetup(`Theme ${savedThemes.length + 1}`));
-    goForward('createTheme');
-  }, [buildThemeFromCurrentSetup, savedThemes.length, goForward]);
-
-  const handleRemixTheme = useCallback(
-    (source: GlyphTheme) => {
-      const now = Date.now();
-      setThemeDraft({
-        ...source,
-        id: `theme-${now}`,
-        name: `${source.name} Remix`.slice(0, 48),
-        publishedDocId: undefined,
-        isBuiltIn: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-      goForward('createTheme');
-    },
-    [goForward]
-  );
-
-  const handleEditSavedTheme = useCallback(
-    (theme: GlyphTheme) => {
-      setThemeDraft(theme);
-      goForward('createTheme');
-    },
-    [goForward]
-  );
-
-  const handleSaveTheme = useCallback((theme: GlyphTheme) => {
-    setSavedThemes(saveThemeToLibrary(theme));
-  }, []);
-
-  const handleDeleteSavedTheme = useCallback((id: string) => {
-    setSavedThemes(deleteSavedTheme(id));
-  }, []);
-
-  const handleMarkThemePublished = useCallback(
-    (localThemeId: string, docId: string, authorId: string, authorName: string) => {
-      setSavedThemes(markThemePublished(localThemeId, docId, authorId, authorName));
-    },
-    []
-  );
-
-  const handleCaptureCurrentAsTheme = useCallback(() => {
-    const captured = buildThemeFromCurrentSetup(
-      activeThemeName || `Setup ${savedThemes.length + 1}`
-    );
-    setSavedThemes(saveThemeToLibrary(captured));
-  }, [buildThemeFromCurrentSetup, activeThemeName, savedThemes.length]);
-
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion="user">
           <MotionSettingsProvider
             animationStyle={animationStyle}
             animationSpeed={animationSpeed}
@@ -537,7 +388,6 @@ export default function App() {
                     themeAccent={themeAccent}
                     savedIconsCount={savedShortcuts.length}
                     savedWidgetsCount={savedWidgets.length}
-                    savedThemesCount={savedThemes.length}
                     onOpenReplace={() => goForward('appList')}
                     onOpenSettings={() => setIsSettingsOpen(true)}
                     onOpenOthers={() => {
@@ -564,7 +414,7 @@ export default function App() {
                     onSelectApp={(app) => {
                       setSelectedApp(app);
                       setShortcutName(app.name);
-                      setStyleConfig(defaultIconStyle);
+                      setStyleConfig(DEFAULT_STYLE);
                       goForward('galleryPrompt');
                     }}
                     onOpenBatchBuilder={(apps) => {
@@ -665,7 +515,6 @@ export default function App() {
                     activeTab={othersTab}
                     savedWidgets={savedWidgets}
                     savedShortcuts={savedShortcuts}
-                    savedThemes={savedThemes}
                     themeAccent={themeAccent}
                     activeWallpaper={activeWallpaper}
                     onChangeTab={setOthersTab}
@@ -678,14 +527,6 @@ export default function App() {
                     onDuplicateWidget={handleDuplicateWidget}
                     onDeleteWidget={handleDeleteWidget}
                     onSelectSavedShortcut={handleSelectSavedShortcut}
-                    onOpenThemes={() => goForward('themes')}
-                    onCreateTheme={handleOpenNewCreateTheme}
-                    onCaptureCurrentAsTheme={handleCaptureCurrentAsTheme}
-                    onEditTheme={handleEditSavedTheme}
-                    onApplyTheme={handleApplyGlyphTheme}
-                    onDeleteTheme={handleDeleteSavedTheme}
-                    onMarkPublished={handleMarkThemePublished}
-                    onOpenCommunity={() => goForward('community')}
                   />
                 )}
 
@@ -720,58 +561,6 @@ export default function App() {
                   />
                 )}
 
-                {screen === 'themes' && (
-                  <ThemesScreen
-                    key="themes-screen"
-                    direction={direction}
-                    themeAccent={themeAccent}
-                    activeThemeName={activeThemeName}
-                    onBack={() => {
-                      void goBack();
-                    }}
-                    onApplyTheme={handleApplyGlyphTheme}
-                    onRemixTheme={handleRemixTheme}
-                    onOpenCreate={handleOpenNewCreateTheme}
-                  />
-                )}
-
-                {screen === 'createTheme' && (
-                  <CreateThemeScreen
-                    key={`create-theme-${themeDraft.id}`}
-                    direction={direction}
-                    initialTheme={themeDraft}
-                    themeAccent={themeAccent}
-                    onBack={() => {
-                      void goBack();
-                    }}
-                    onSaveTheme={handleSaveTheme}
-                    onMarkPublished={handleMarkThemePublished}
-                    onApplyTheme={handleApplyGlyphTheme}
-                    onGoToSaved={() => {
-                      navHistoryRef.current = ['main'];
-                      setOthersTab('saved');
-                      commitScreen('widgets', 1);
-                    }}
-                    onGoToCommunity={() => goForward('community')}
-                  />
-                )}
-
-                {screen === 'community' && (
-                  <CommunityScreen
-                    key="community-screen"
-                    direction={direction}
-                    themeAccent={themeAccent}
-                    savedThemes={savedThemes}
-                    onBack={() => {
-                      void goBack();
-                    }}
-                    onApplyTheme={handleApplyGlyphTheme}
-                    onSaveCopyToOthers={handleSaveTheme}
-                    onMarkPublished={handleMarkThemePublished}
-                    onOpenCreate={handleOpenNewCreateTheme}
-                  />
-                )}
-
                 {screen === 'launch' && (
                   <LaunchScreen
                     key="launch-screen"
@@ -802,7 +591,6 @@ export default function App() {
             </div>
           </MotionSettingsProvider>
         </MotionConfig>
-      </AuthProvider>
     </ErrorBoundary>
   );
 }

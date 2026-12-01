@@ -162,11 +162,26 @@ export function hasNativeIconWidgetScale(): boolean {
   }
 }
 
+export function getNativeIconWidgetScale(): number | null {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.getIconWidgetScale === 'function') {
+      const value = Number(bridge.getIconWidgetScale());
+      if (Number.isFinite(value)) {
+        return Math.max(50, Math.min(115, Math.round(value)));
+      }
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return null;
+}
+
 export function setNativeIconWidgetScale(scalePercent: number): boolean {
   try {
     const bridge = getAndroidBridge();
     if (typeof bridge?.setIconWidgetScale === 'function') {
-      bridge.setIconWidgetScale(Math.max(75, Math.min(100, Math.round(scalePercent))));
+      bridge.setIconWidgetScale(Math.max(50, Math.min(115, Math.round(scalePercent))));
       return true;
     }
   } catch {

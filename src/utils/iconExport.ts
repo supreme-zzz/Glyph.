@@ -163,6 +163,41 @@ export async function renderCustomizedIconDataUrl(
   return canvas.toDataURL('image/png');
 }
 
+/**
+ * Fallback helper when pinning watermark-free 1x1 widget icons on an APK
+ * without native live widget scaling: applies scalePercent (50..115) into the PNG canvas.
+ */
+export async function renderWidgetScaledIconDataUrl(
+  iconDataUrl: string,
+  scalePercent: number
+): Promise<string> {
+  const clamped = Math.max(50, Math.min(115, Math.round(scalePercent)));
+  if (!iconDataUrl || clamped === 100) return iconDataUrl;
+
+  const size = 512;
+  const img = await new Promise<HTMLImageElement | null>((resolve) => {
+    const i = new Image();
+    i.crossOrigin = 'anonymous';
+    i.onload = () => resolve(i);
+    i.onerror = () => resolve(null);
+    i.src = iconDataUrl;
+  });
+  if (!img) return iconDataUrl;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return iconDataUrl;
+
+  ctx.clearRect(0, 0, size, size);
+  const ratio = clamped / 100;
+  const drawSize = size * ratio;
+  const offset = (size - drawSize) / 2;
+  ctx.drawImage(img, offset, offset, drawSize, drawSize);
+  return canvas.toDataURL('image/png');
+}
+
 function dataUrlToBlob(dataUrl: string): Blob | null {
   try {
     const [header, b64] = dataUrl.split(',');

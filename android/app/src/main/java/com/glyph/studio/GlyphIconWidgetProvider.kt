@@ -15,7 +15,7 @@ import java.io.File
 class GlyphIconWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
+        super.onReceive(context)
         if (intent.action == ACTION_ICON_PINNED) {
             val appWidgetId = intent.getIntExtra(
                 AppWidgetManager.EXTRA_APPWIDGET_ID,
@@ -55,6 +55,8 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
         const val PREFS_NAME = "glyph_icon_widgets"
         const val PREF_ICON_SCALE = "icon_widget_scale"
         const val DEFAULT_ICON_SCALE = 100
+        const val MIN_ICON_SCALE = 50
+        const val MAX_ICON_SCALE = 115
 
         fun refreshAllWidgets(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
@@ -87,13 +89,25 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun loadWidgetBitmap(context: Context, appWidgetId: Int): Bitmap? {
+        private fun loadWidgetBitmap(context: Context, appWidgetId: Int, scalePct: Int): Bitmap? {
             return try {
                 val specific = File(context.filesDir, "icon_widget_$appWidgetId.png")
                 val fallback = File(context.filesDir, "pending_icon_widget.png")
                 val file = if (specific.exists()) specific else fallback
                 if (!file.exists()) return null
-                BitmapFactory.decodeFile(file.absolutePath)
+                val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+                if (scalePct <= 100 || raw.width < 32 || raw.height < 32) {
+                    return raw
+                }
+                // For > 100% scale, gently trim outer edge pixels (up to ~6%) so icons appear larger inside padded launcher cells.
+                val trimFraction = ((scalePct - 100).coerceAtMost(15) / 15f) * 0.06f
+                val trimX = (raw.width * trimFraction).toInt()
+                val trimY = (raw.height * trimFraction).toInt()
+                val cropW = (raw.width - trimX * 2).coerceAtLeast(16)
+                val cropH = (raw.height - trimY * 2).coerceAtLeast(16)
+                val cropped = Bitmap.createBitmap(raw, trimX, trimY, cropW, cropH)
+                if (cropped !== raw) raw.recycle()
+                cropped
             } catch (_: Exception) {
                 null
             }
@@ -132,17 +146,16 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val scalePct = prefs.getInt(PREF_ICON_SCALE, DEFAULT_ICON_SCALE).coerceIn(75, 100)
+                val scalePct = prefs.getInt(PREF_ICON_SCALE, DEFAULT_ICON_SCALE)
+                    .coerceIn(MIN_ICON_SCALE, MAX_ICON_SCALE)
                 val density = context.resources.displayMetrics.density
-                val extraPadDp = (100 - scalePct) * 0.45f
-                val sidePadPx = (extraPadDp * density).toInt()
-                val topPadPx = ((extraPadDp * 0.6f) * density).toInt()
-                val bottomPadDp = 8f + (100 - scalePct) * 0.35f
-                val bottomPadPx = (bottomPadDp * density).toInt()
+                val padDp = if (scalePct < 100) (100 - scalePct) * 0.38f else 0f
+                val sidePadPx = (padDp * density).toInt()
+                val vertPadPx = ((padDp * 0.85f) * density).toInt()
 
                 val views = RemoteViews(context.packageName, R.layout.glyph_icon_widget_layout)
-                views.setViewPadding(R.id.glyph_icon_widget_image, sidePadPx, topPadPx, sidePadPx, bottomPadPx)
-                val bitmap = loadWidgetBitmap(context, appWidgetId)
+                views.setViewPadding(R.id.glyph_icon_widget_image, sidePadPx, vertPadPx, sidePadPx, vertPadPx)
+                val bitmap = loadWidgetBitmap(context, appWidgetId, scalePct)
                 if (bitmap != null) {
                     views.setImageViewBitmap(R.id.glyph_icon_widget_image, bitmap)
                 }

@@ -606,7 +606,7 @@ class GlyphBridge(
             val b64 = if (rawIcon.contains("base64,")) rawIcon.substringAfter("base64,") else rawIcon
             val bytes = Base64.decode(b64, Base64.DEFAULT)
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
-            val bitmap = scaleBitmap(decoded, 256)
+            val bitmap = scaleBitmap(decoded, 320)
 
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -656,12 +656,15 @@ class GlyphBridge(
     fun getIconWidgetScale(): Int {
         return context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
             .getInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, GlyphIconWidgetProvider.DEFAULT_ICON_SCALE)
-            .coerceIn(75, 100)
+            .coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
     }
 
     @JavascriptInterface
     fun setIconWidgetScale(scalePercent: Int): Boolean {
-        val clamped = scalePercent.coerceIn(75, 100)
+        val clamped = scalePercent.coerceIn(
+            GlyphIconWidgetProvider.MIN_ICON_SCALE,
+            GlyphIconWidgetProvider.MAX_ICON_SCALE
+        )
         context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, clamped)

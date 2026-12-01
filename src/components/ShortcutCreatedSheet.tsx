@@ -4,13 +4,16 @@ import { useEffect } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import { IconShape, IconStyleConfig, InstalledApp, ThemeAccent } from '../types';
 import {
+  hasNativeIconWidgetScale,
   isNativeBridgeAvailable,
   openNativeAppSettings,
   pinNativeIconWidget,
   pinNativeShortcut,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
+import { renderWidgetScaledIconDataUrl } from '../utils/iconExport';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
+import { loadWidgetIconScale } from '../utils/watermarkStorage';
 import { AppGlyph } from './AppGlyph';
 
 interface ShortcutCreatedSheetProps {
@@ -157,11 +160,19 @@ export function ShortcutCreatedSheet({
                           shape: styleConfig.shape,
                         });
                       } else {
-                        pinNativeIconWidget({
-                          packageName: selectedApp.packageName,
-                          label: displayName,
-                          iconBase64: iconSrc,
-                        });
+                        void (async () => {
+                          const scaledSrc = hasNativeIconWidgetScale()
+                            ? iconSrc
+                            : await renderWidgetScaledIconDataUrl(
+                                iconSrc,
+                                loadWidgetIconScale()
+                              );
+                          pinNativeIconWidget({
+                            packageName: selectedApp.packageName,
+                            label: displayName,
+                            iconBase64: scaledSrc,
+                          });
+                        })();
                       }
                     }}
                     className="flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c]"

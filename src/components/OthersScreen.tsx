@@ -1,6 +1,6 @@
 import { BookmarkPlus, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WallpaperPreset } from '../data/wallpapers';
 import {
   IconFilter,
@@ -11,10 +11,18 @@ import {
   StylePreset,
   ThemeAccent,
 } from '../types';
-import { pinNativeIconWidget, pinNativeShortcut } from '../utils/androidBridge';
+import {
+  hasNativeIconWidgetScale,
+  pinNativeIconWidget,
+  pinNativeShortcut,
+} from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
-import { renderCustomizedIconDataUrl } from '../utils/iconExport';
+import {
+  renderCustomizedIconDataUrl,
+  renderWidgetScaledIconDataUrl,
+} from '../utils/iconExport';
 import { matchImageToPlateBackground } from '../utils/plateMatch';
+import { loadWidgetIconScale } from '../utils/watermarkStorage';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import {
   BUILT_IN_PRESETS,
@@ -24,6 +32,7 @@ import {
 } from '../utils/presetsStorage';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
 import { FloatingIconPreview } from './FloatingIconPreview';
+import { GlyphingOverlay, GlyphingPhase } from './GlyphingOverlay';
 import { HomeGridPreview } from './HomeGridPreview';
 import { ScreenHeader } from './ScreenHeader';
 import { ShortcutCreatedSheet } from './ShortcutCreatedSheet';
@@ -84,11 +93,20 @@ export function OthersScreen({
   const [exportedDataUrl, setExportedDataUrl] = useState<string | null>(null);
   const [pinnedNatively, setPinnedNatively] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [glyphPhase, setGlyphPhase] = useState<GlyphingPhase>('idle');
+  const mountedRef = useRef(true);
 
   const [customPresets, setCustomPresets] = useState<StylePreset[]>(() =>
     loadCustomPresets()
   );
   const [matchedImageSrc, setMatchedImageSrc] = useState<string>(croppedImageSrc);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,22 +151,53 @@ export function OthersScreen({
   };
 
   const handleSaveToHome = async () => {
-    if (isSaving) return;
+    if (isSaving || glyphPhase !== 'idle') return;
     setIsSaving(true);
-    triggerHaptic('success');
+    setGlyphPhase('glyphing');
+    triggerHaptic('light');
+
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        window.setTimeout(resolve, ms);
+      });
 
     try {
-      const dataUrl = await renderCustomizedIconDataUrl(
-        matchedImageSrc,
-        styleConfig,
-        displayName[0] || 'G'
-      );
+      const [renderResult] = await Promise.all([
+        (async () => {
+          const dataUrl = await renderCustomizedIconDataUrl(
+            matchedImageSrc,
+            styleConfig,
+            displayName[0] || 'G'
+          );
 
+          const widgetPayloadIcon =
+            removeWatermark && !hasNativeIconWidgetScale()
+              ? await renderWidgetScaledIconDataUrl(dataUrl, loadWidgetIconScale())
+              : dataUrl;
+
+          return { dataUrl, widgetPayloadIcon };
+        })(),
+        sleep(2000),
+      ]);
+
+      if (!mountedRef.current) return;
+
+      setGlyphPhase('glyphed');
+      triggerHaptic('success');
+
+      await sleep(1000);
+      if (!mountedRef.current) return;
+
+      setGlyphPhase('idle');
+      await sleep(60);
+      if (!mountedRef.current) return;
+
+      const { dataUrl, widgetPayloadIcon } = renderResult;
       const pinned = removeWatermark
         ? pinNativeIconWidget({
             packageName: selectedApp.packageName,
             label: displayName,
-            iconBase64: dataUrl,
+            iconBase64: widgetPayloadIcon,
           })
         : pinNativeShortcut({
             packageName: selectedApp.packageName,
@@ -172,7 +221,10 @@ export function OthersScreen({
 
       setIsCreatedSheetOpen(true);
     } finally {
-      setIsSaving(false);
+      if (mountedRef.current) {
+        setGlyphPhase('idle');
+        setIsSaving(false);
+      }
     }
   };
 
@@ -525,6 +577,13 @@ export function OthersScreen({
         </div>
         </div>
       </motion.div>
+
+      <GlyphingOverlay
+        phase={glyphPhase}
+        themeAccent={themeAccent}
+        iconPreviewSrc={matchedImageSrc}
+        targetLabel={displayName}
+      />
 
       <ShortcutCreatedSheet
         isOpen={isCreatedSheetOpen}

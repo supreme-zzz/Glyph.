@@ -18,6 +18,7 @@ import {
 import {
   NativeAppUpdateInfo,
   applyNativePendingUpdate,
+  getNativeIconWidgetScale,
   hasNativeIconWidgetScale,
   isNativeBridgeAvailable,
   openNativeExternalUrl,
@@ -27,7 +28,12 @@ import {
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
-import { loadWidgetIconScale, saveWidgetIconScale } from '../utils/watermarkStorage';
+import {
+  MAX_WIDGET_ICON_SCALE,
+  MIN_WIDGET_ICON_SCALE,
+  loadWidgetIconScale,
+  saveWidgetIconScale,
+} from '../utils/watermarkStorage';
 
 interface SettingsSheetProps {
   isOpen: boolean;
@@ -60,10 +66,14 @@ export function SettingsSheet({
 }: SettingsSheetProps) {
   const { sheetTransition, durationScale, replayCount } = useMotionSettings();
   const [downloadedId, setDownloadedId] = useState<string | null>(null);
-  const isNativeAndroid = isNativeBridgeAvailable();
-  const [updateInfo, setUpdateInfo] = useState<NativeAppUpdateInfo | null>(() =>
-    isNativeAndroid ? readNativeAppUpdateInfo() : null
+  const [isNativeAndroid, setIsNativeAndroid] = useState<boolean>(() =>
+    isNativeBridgeAvailable()
   );
+  const [updateInfo, setUpdateInfo] = useState<NativeAppUpdateInfo | null>(() =>
+    isNativeBridgeAvailable() ? readNativeAppUpdateInfo() : null
+  );
+  const [webUpdateNotice, setWebUpdateNotice] = useState<string | null>(null);
+  const [isCheckingWebUpdate, setIsCheckingWebUpdate] = useState(false);
   const [remoteNativeMeta, setRemoteNativeMeta] = useState<{
     nativeCode: number;
     versionName: string;
@@ -83,10 +93,19 @@ export function SettingsSheet({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (isNativeAndroid) {
+    const nativeNow = isNativeBridgeAvailable();
+    setIsNativeAndroid(nativeNow);
+    setWebUpdateNotice(null);
+    if (nativeNow) {
       setUpdateInfo(readNativeAppUpdateInfo());
+      const nativeScale = getNativeIconWidgetScale();
+      if (nativeScale !== null) {
+        saveWidgetIconScale(nativeScale);
+        setWidgetIconScale(nativeScale);
+      }
     }
     const onUpdateStatus = () => {
+      setIsNativeAndroid(isNativeBridgeAvailable());
       setUpdateInfo(readNativeAppUpdateInfo());
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -98,7 +117,7 @@ export function SettingsSheet({
       window.removeEventListener('glyph-update-status', onUpdateStatus);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, isNativeAndroid, onClose]);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (
@@ -221,7 +240,7 @@ export function SettingsSheet({
                   Settings
                 </h2>
                 <p className="text-[13px] text-zinc-400">
-                  UI color, animations, speed & wallpapers
+                  UI color, updates, watermark & wallpapers
                 </p>
               </div>
               <button
@@ -294,6 +313,355 @@ export function SettingsSheet({
                   })}
                 </div>
               </motion.section>
+
+              {/* App Updates (always visible near the top) */}
+              {(() => {
+                if (isNativeAndroid) {
+                  const effectiveInfo: NativeAppUpdateInfo = updateInfo ?? {
+                    versionName: 'Installed APK',
+                    versionCode: 1,
+                    activeSha: 'local',
+                    githubRepo: '',
+                    status: 'idle',
+                    message:
+                      'Tap Check for updates to pull the latest release from GitHub.',
+                    hasPendingReload: false,
+                    apkUrl: '',
+                  };
+                  const hasNewerApk =
+                    Boolean(effectiveInfo.apkUrl) ||
+                    (remoteNativeMeta !== null &&
+                      remoteNativeMeta.nativeCode > effectiveInfo.versionCode);
+                  const apkLabel =
+                    remoteNativeMeta && hasNewerApk
+                      ? `Get APK ${remoteNativeMeta.versionName}`
+                      : 'Get latest APK';
+
+                  return (
+                    <section className="border-t border-white/[0.08] pt-5">
+                      <div className="mb-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[13px] font-semibold text-zinc-200">
+                            App updates
+                          </span>
+                          {(hasNewerApk || effectiveInfo.hasPendingReload) && (
+                            <span
+                              style={{
+                                backgroundColor: themeAccent.hex,
+                                color: themeAccent.onAccentHex,
+                              }}
+                              className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                            >
+                              New
+                            </span>
+                          )}
+                        </div>
+                        <span className="truncate font-mono text-[11px] text-zinc-400">
+                          {effectiveInfo.versionName} · {effectiveInfo.activeSha}
+                        </span>
+                      </div>
+
+                      <div className="rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] p-3.5">
+                        <p className="text-[12px] leading-relaxed text-zinc-300">
+                          {hasNewerApk
+                            ? `New APK ${remoteNativeMeta?.versionName || ''} is ready — install it for native widget, icon & updater fixes.`
+                            : effectiveInfo.message ||
+                              (effectiveInfo.githubRepo
+                                ? `Connected to ${effectiveInfo.githubRepo}. Tap Check for updates to pull the latest release.`
+                                : 'Updates automatically in the background whenever a new release is pushed.')}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {effectiveInfo.hasPendingReload ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('success');
+                                applyNativePendingUpdate();
+                              }}
+                              style={{
+                                backgroundColor: themeAccent.hex,
+                                color: themeAccent.onAccentHex,
+                              }}
+                              className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-4 text-[13px] font-bold"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                              <span>Reload to apply update</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                effectiveInfo.status === 'checking' ||
+                                effectiveInfo.status === 'downloading'
+                              }
+                              onClick={() => {
+                                triggerHaptic('light');
+                                const started = triggerNativeUpdateCheck();
+                                if (!started) {
+                                  setUpdateInfo((prev) => ({
+                                    ...(prev ?? effectiveInfo),
+                                    status: 'error',
+                                    message:
+                                      'Updater bridge is unavailable on this APK build. Download the latest APK release to enable in-app updates.',
+                                  }));
+                                  return;
+                                }
+                                setUpdateInfo(readNativeAppUpdateInfo());
+                              }}
+                              className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.06] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-white/[0.12] disabled:opacity-50"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  effectiveInfo.status === 'checking' ||
+                                  effectiveInfo.status === 'downloading'
+                                    ? 'animate-spin'
+                                    : ''
+                                }`}
+                              />
+                              <span>
+                                {effectiveInfo.status === 'checking'
+                                  ? 'Checking…'
+                                  : effectiveInfo.status === 'downloading'
+                                  ? 'Downloading…'
+                                  : 'Check for updates'}
+                              </span>
+                            </button>
+                          )}
+
+                          {(effectiveInfo.apkUrl || effectiveInfo.githubRepo) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('medium');
+                                const url =
+                                  effectiveInfo.apkUrl ||
+                                  `https://github.com/${effectiveInfo.githubRepo}/releases/download/latest/Glyph-Studio.apk`;
+                                openNativeExternalUrl(url);
+                              }}
+                              style={
+                                hasNewerApk && !effectiveInfo.hasPendingReload
+                                  ? {
+                                      backgroundColor: themeAccent.hex,
+                                      color: themeAccent.onAccentHex,
+                                    }
+                                  : undefined
+                              }
+                              className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-3.5 text-[12px] ${
+                                hasNewerApk && !effectiveInfo.hasPendingReload
+                                  ? 'font-bold'
+                                  : 'border border-white/[0.12] bg-white/[0.04] font-semibold text-zinc-200 hover:bg-white/[0.1]'
+                              }`}
+                            >
+                              <Download className="h-3.5 w-3.5 shrink-0" />
+                              <span>{apkLabel}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </section>
+                  );
+                }
+
+                return (
+                  <section className="border-t border-white/[0.08] pt-5">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-semibold text-zinc-200">
+                        App updates
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-400">
+                        Web / PWA
+                      </span>
+                    </div>
+
+                    <div className="rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] p-3.5">
+                      <p className="text-[12px] leading-relaxed text-zinc-300">
+                        {webUpdateNotice ||
+                          'Check for the latest web build now. GitHub APK & OTA auto-updates run automatically when opened inside the Android app.'}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={isCheckingWebUpdate}
+                          onClick={async () => {
+                            triggerHaptic('light');
+                            setIsCheckingWebUpdate(true);
+                            try {
+                              if ('serviceWorker' in navigator) {
+                                const reg = await navigator.serviceWorker.getRegistration();
+                                if (reg) {
+                                  await reg.update();
+                                  if (reg.waiting) {
+                                    reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                                    window.location.reload();
+                                    return;
+                                  }
+                                }
+                              }
+                              setWebUpdateNotice(
+                                'Web app cache checked. Reloading to apply the latest bundle…'
+                              );
+                              window.setTimeout(() => window.location.reload(), 450);
+                            } catch {
+                              window.location.reload();
+                            } finally {
+                              setIsCheckingWebUpdate(false);
+                            }
+                          }}
+                          className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.06] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-white/[0.12] disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isCheckingWebUpdate ? 'animate-spin' : ''
+                            }`}
+                          />
+                          <span>
+                            {isCheckingWebUpdate
+                              ? 'Checking…'
+                              : 'Check & reload web app'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
+
+              {/* Watermark Removal Toggle */}
+              <section className="border-t border-white/[0.08] pt-5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={removeWatermark}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onToggleRemoveWatermark(!removeWatermark);
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] px-4 py-3.5 text-left transition-colors hover:border-white/[0.16]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-semibold text-zinc-100">
+                      Remove watermark
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">
+                      Pins icons cleanly with app label & no corner Glyph badge
+                    </div>
+                  </div>
+                  <div
+                    style={
+                      removeWatermark ? { backgroundColor: themeAccent.hex } : undefined
+                    }
+                    className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                      removeWatermark ? '' : 'bg-white/15'
+                    }`}
+                  >
+                    <div
+                      className={`h-5 w-5 rounded-full transition-transform duration-150 ${
+                        removeWatermark
+                          ? 'translate-x-5 bg-[#0b0b0c]'
+                          : 'translate-x-0 bg-zinc-300'
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {removeWatermark && (
+                  <div className="mt-2.5 rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] px-4 py-3.5">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-zinc-200">
+                        Watermark-free icon size
+                      </span>
+                      <span className="font-mono text-[12px] font-bold text-zinc-200 tabular-nums">
+                        {widgetIconScale}%
+                      </span>
+                    </div>
+
+                    {/* Visual size comparison: Normal app icon vs scaled widget icon */}
+                    <div className="mb-3 flex items-center justify-center gap-6 rounded-[14px] border border-white/[0.06] bg-[#111114] py-2.5">
+                      <div className="flex flex-col items-center gap-1">
+                        <div className="flex h-11 w-11 items-center justify-center">
+                          <div className="h-[34px] w-[34px] rounded-[10px] border border-white/25 bg-white/15" />
+                        </div>
+                        <span className="text-[10px] font-medium text-zinc-500">Normal</span>
+                      </div>
+                      <div className="flex flex-col items-center gap-1">
+                        <div className="flex h-11 w-11 items-center justify-center">
+                          <div
+                            style={{
+                              width: `${Math.round(40 * (widgetIconScale / 100))}px`,
+                              height: `${Math.round(40 * (widgetIconScale / 100))}px`,
+                              backgroundColor: themeAccent.hex,
+                            }}
+                            className="rounded-[10px] transition-all duration-100"
+                          />
+                        </div>
+                        <span className="text-[10px] font-medium text-zinc-300">Yours</span>
+                      </div>
+                    </div>
+
+                    <input
+                      type="range"
+                      min={MIN_WIDGET_ICON_SCALE}
+                      max={MAX_WIDGET_ICON_SCALE}
+                      step={1}
+                      value={widgetIconScale}
+                      aria-label="Watermark-free icon size"
+                      style={{ accentColor: themeAccent.hex }}
+                      onChange={(e) => {
+                        const next = saveWidgetIconScale(Number(e.target.value));
+                        setWidgetIconScale(next);
+                        setNativeIconWidgetScale(next);
+                      }}
+                      className="glyph-slider w-full cursor-pointer"
+                    />
+
+                    <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+                      {[
+                        { label: 'Compact', value: 70 },
+                        { label: 'Normal', value: 85 },
+                        { label: 'Full', value: 100 },
+                        { label: 'Boost', value: 115 },
+                      ].map((preset) => {
+                        const active = widgetIconScale === preset.value;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              const next = saveWidgetIconScale(preset.value);
+                              setWidgetIconScale(next);
+                              setNativeIconWidgetScale(next);
+                            }}
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: themeAccent.hex,
+                                    color: themeAccent.onAccentHex,
+                                  }
+                                : undefined
+                            }
+                            className={`h-8 cursor-pointer rounded-[10px] text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                              active
+                                ? ''
+                                : 'border border-white/[0.08] bg-[#222227] text-zinc-300 hover:text-white'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {!canResizeLive && (
+                      <p className="mt-2.5 text-[11px] leading-snug text-amber-300/90">
+                        Applies to newly pinned watermark-free icons now. Install the latest APK above for instant live resizing of icons already on your home screen.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
 
               {/* Animation Style & Speed */}
               <motion.section
@@ -471,195 +839,6 @@ export function SettingsSheet({
                   })}
                 </div>
               </motion.section>
-
-              {/* Watermark Removal Toggle */}
-              <section className="border-t border-white/[0.08] pt-5">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={removeWatermark}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onToggleRemoveWatermark(!removeWatermark);
-                  }}
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] px-4 py-3.5 text-left transition-colors hover:border-white/[0.16]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-semibold text-zinc-100">
-                      Remove watermark
-                    </div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">
-                      Pins icons cleanly with app label & no corner Glyph badge
-                    </div>
-                  </div>
-                  <div
-                    style={
-                      removeWatermark ? { backgroundColor: themeAccent.hex } : undefined
-                    }
-                    className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                      removeWatermark ? '' : 'bg-white/15'
-                    }`}
-                  >
-                    <div
-                      className={`h-5 w-5 rounded-full transition-transform duration-150 ${
-                        removeWatermark
-                          ? 'translate-x-5 bg-[#0b0b0c]'
-                          : 'translate-x-0 bg-zinc-300'
-                      }`}
-                    />
-                  </div>
-                </button>
-
-                {removeWatermark && (
-                  <div className="mt-2.5 rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] px-4 py-3.5">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[12px] font-semibold text-zinc-200">
-                        Watermark-free icon size
-                      </span>
-                      <span className="font-mono text-[12px] font-bold text-zinc-300 tabular-nums">
-                        {widgetIconScale}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={75}
-                      max={100}
-                      step={1}
-                      value={widgetIconScale}
-                      aria-label="Watermark-free icon size"
-                      onChange={(e) => {
-                        const next = saveWidgetIconScale(Number(e.target.value));
-                        setWidgetIconScale(next);
-                        setNativeIconWidgetScale(next);
-                      }}
-                      className="glyph-slider w-full cursor-pointer"
-                    />
-                    <div className="mt-1.5 flex justify-between text-[10px] text-zinc-500">
-                      <span>Compact</span>
-                      <span>Full cell</span>
-                    </div>
-                    {!canResizeLive && (
-                      <p className="mt-2 text-[11px] font-medium text-amber-300/90">
-                        Install the latest APK below to enable live icon sizing & full-size widgets.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </section>
-
-              {isNativeAndroid && updateInfo && (() => {
-                const hasNewerApk =
-                  Boolean(updateInfo.apkUrl) ||
-                  (remoteNativeMeta !== null &&
-                    remoteNativeMeta.nativeCode > updateInfo.versionCode);
-                const apkLabel =
-                  remoteNativeMeta && hasNewerApk
-                    ? `Get APK ${remoteNativeMeta.versionName}`
-                    : 'Get latest APK';
-
-                return (
-                  <section className="border-t border-white/[0.08] pt-5">
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-semibold text-zinc-200">
-                        App updates
-                      </span>
-                      <span className="truncate font-mono text-[11px] text-zinc-400">
-                        v{updateInfo.versionName} · {updateInfo.activeSha}
-                      </span>
-                    </div>
-
-                    <div className="rounded-[18px] border border-white/[0.08] bg-[#1a1a1d] p-3.5">
-                      <p className="text-[12px] leading-relaxed text-zinc-300">
-                        {hasNewerApk
-                          ? `New APK ${remoteNativeMeta?.versionName || ''} is ready — install it for icon labels, normal icon size & sharper app scans (in-app updates only update menus).`
-                          : updateInfo.message ||
-                            (updateInfo.githubRepo
-                              ? `Connected to ${updateInfo.githubRepo}. Tap Check for updates to pull the latest release.`
-                              : 'Updates automatically in the background whenever a new release is pushed.')}
-                      </p>
-
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {updateInfo.hasPendingReload ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('success');
-                              applyNativePendingUpdate();
-                            }}
-                            style={{
-                              backgroundColor: themeAccent.hex,
-                              color: themeAccent.onAccentHex,
-                            }}
-                            className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-4 text-[13px] font-bold"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-                            <span>Reload to apply update</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={
-                              updateInfo.status === 'checking' ||
-                              updateInfo.status === 'downloading'
-                            }
-                            onClick={() => {
-                              triggerHaptic('light');
-                              triggerNativeUpdateCheck();
-                              setUpdateInfo(readNativeAppUpdateInfo());
-                            }}
-                            className="flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/[0.12] bg-white/[0.06] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-white/[0.12] disabled:opacity-50"
-                          >
-                            <RefreshCw
-                              className={`h-3.5 w-3.5 shrink-0 ${
-                                updateInfo.status === 'checking' ||
-                                updateInfo.status === 'downloading'
-                                  ? 'animate-spin'
-                                  : ''
-                              }`}
-                            />
-                            <span>
-                              {updateInfo.status === 'checking'
-                                ? 'Checking…'
-                                : updateInfo.status === 'downloading'
-                                ? 'Downloading…'
-                                : 'Check for updates'}
-                            </span>
-                          </button>
-                        )}
-
-                        {(updateInfo.apkUrl || updateInfo.githubRepo) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('medium');
-                              const url =
-                                updateInfo.apkUrl ||
-                                `https://github.com/${updateInfo.githubRepo}/releases/download/latest/Glyph-Studio.apk`;
-                              openNativeExternalUrl(url);
-                            }}
-                            style={
-                              hasNewerApk && !updateInfo.hasPendingReload
-                                ? {
-                                    backgroundColor: themeAccent.hex,
-                                    color: themeAccent.onAccentHex,
-                                  }
-                                : undefined
-                            }
-                            className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-[12px] px-3.5 text-[12px] ${
-                              hasNewerApk && !updateInfo.hasPendingReload
-                                ? 'font-bold'
-                                : 'border border-white/[0.12] bg-white/[0.04] font-semibold text-zinc-200 hover:bg-white/[0.1]'
-                            }`}
-                          >
-                            <Download className="h-3.5 w-3.5 shrink-0" />
-                            <span>{apkLabel}</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </section>
-                );
-              })()}
             </div>
 
             <motion.div

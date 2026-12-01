@@ -7,9 +7,6 @@ export type ScreenMode =
   | 'batch'
   | 'widgets'
   | 'widgetEditor'
-  | 'themes'
-  | 'createTheme'
-  | 'community'
   | 'launch';
 
 export type OthersTab = 'widgets' | 'saved';
