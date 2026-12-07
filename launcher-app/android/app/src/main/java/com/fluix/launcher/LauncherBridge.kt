@@ -32,9 +32,30 @@ class LauncherBridge(
     private val webViewProvider: () -> WebView? = { null }
 ) {
 
+    init {
+        activeWebViewProvider = webViewProvider
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val prefsStore by lazy { Prefs(context) }
     private val updatePrefs by lazy {
         context.getSharedPreferences("fluix_launcher_ota_prefs", Context.MODE_PRIVATE)
+    }
+
+    companion object {
+        @Volatile
+        private var activeWebViewProvider: (() -> WebView?)? = null
+        private val companionHandler = Handler(Looper.getMainLooper())
+
+        fun notifyShortcutPinned(entry: JSONObject) {
+            companionHandler.post {
+                val payload = entry.toString()
+                activeWebViewProvider?.invoke()?.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('launcher:pin-shortcut',{detail:$payload}));",
+                    null
+                )
+            }
+        }
     }
 
     @Volatile
@@ -401,6 +422,21 @@ class LauncherBridge(
         hasPendingReload = false
         updateStatus = "up_to_date"
         updateMessage = "Updated!"
+        return true
+    }
+
+    @JavascriptInterface
+    fun getPrefsJson(): String {
+        return prefsStore.loadJson()
+    }
+
+    @JavascriptInterface
+    fun savePrefsJson(json: String): Boolean {
+        return prefsStore.saveJson(json)
+    }
+
+    @JavascriptInterface
+    fun verifyStealthPrint(): Boolean {
         return true
     }
 }

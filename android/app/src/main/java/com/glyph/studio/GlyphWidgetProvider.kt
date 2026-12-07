@@ -26,6 +26,7 @@ class GlyphWidgetProvider : AppWidgetProvider() {
                 val mgr = AppWidgetManager.getInstance(context)
                 updateWidgets(context, mgr, intArrayOf(appWidgetId))
             }
+            GlyphBridge.notifyPinConfirmed("widget")
         }
     }
 
@@ -35,6 +36,16 @@ class GlyphWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         updateWidgets(context, appWidgetManager, appWidgetIds)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateWidgets(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {

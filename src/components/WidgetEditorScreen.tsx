@@ -13,11 +13,16 @@ import {
 import { useWidgetLiveState } from '../hooks/useWidgetLiveState';
 import {
   PickedImage,
+  PinOutcomeStatus,
   SavedShortcut,
   ThemeAccent,
   WidgetConfig,
 } from '../types';
-import { pinNativeWidget } from '../utils/androidBridge';
+import {
+  isNativeBridgeAvailable,
+  pinNativeWidgetDetailed,
+  waitForLauncherPinOutcome,
+} from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -27,6 +32,7 @@ import {
 } from '../utils/imageInput';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
 import { renderWidgetPngDataUrl } from '../utils/widgetExport';
+import { GlyphingOverlay, GlyphingPhase } from './GlyphingOverlay';
 import { ScreenHeader } from './ScreenHeader';
 import { WidgetCreatedSheet } from './WidgetCreatedSheet';
 import { WidgetRenderer } from './WidgetRenderer';
@@ -75,8 +81,19 @@ export function WidgetEditorScreen({
   const [previewMode, setPreviewMode] = useState<'widget' | 'home'>('widget');
   const [isCreatedOpen, setIsCreatedOpen] = useState(false);
   const [pinnedNatively, setPinnedNatively] = useState(false);
+  const [pinStatus, setPinStatus] = useState<PinOutcomeStatus>('saved_only');
+  const [pinReason, setPinReason] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
+  const [glyphPhase, setGlyphPhase] = useState<GlyphingPhase>('idle');
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const update = (patch: Partial<WidgetConfig>) => {
     onChange({ ...widget, ...patch });
@@ -126,25 +143,29 @@ export function WidgetEditorScreen({
   }, [widget.type, processPhotoFile]);
 
   const handleSave = async () => {
-    if (isSaving) return;
+    if (isSaving || glyphPhase !== 'idle') return;
     setIsSaving(true);
-    triggerHaptic('success');
+    setGlyphPhase('glyphing');
+    triggerHaptic('light');
+
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        window.setTimeout(resolve, ms);
+      });
 
     try {
-      const dataUrl = await renderWidgetPngDataUrl(
-        widget,
-        themeAccent,
-        activeWallpaper,
-        liveState.batteryLevel,
-        liveState.isCharging
-      );
+      const [dataUrl] = await Promise.all([
+        renderWidgetPngDataUrl(
+          widget,
+          themeAccent,
+          activeWallpaper,
+          liveState.batteryLevel,
+          liveState.isCharging
+        ),
+        sleep(2000),
+      ]);
 
-      const pinned = pinNativeWidget({
-        widgetId: widget.id,
-        type: widget.type,
-        size: widget.size,
-        imageBase64: dataUrl,
-      });
+      if (!mountedRef.current) return;
 
       const savedRecord: WidgetConfig = {
         ...widget,
@@ -154,10 +175,59 @@ export function WidgetEditorScreen({
 
       onChange(savedRecord);
       onSaveWidget(savedRecord);
-      setPinnedNatively(pinned);
+
+      if (!isNativeBridgeAvailable()) {
+        setGlyphPhase('glyphed');
+        triggerHaptic('success');
+        await sleep(1000);
+        if (!mountedRef.current) return;
+        setGlyphPhase('idle');
+        setPinnedNatively(false);
+        setPinStatus('saved_only');
+        setPinReason('');
+        setIsCreatedOpen(true);
+        return;
+      }
+
+      setGlyphPhase('idle');
+      await sleep(60);
+      if (!mountedRef.current) return;
+
+      const dispatch = pinNativeWidgetDetailed({
+        widgetId: widget.id,
+        type: widget.type,
+        size: widget.size,
+        imageBase64: dataUrl,
+      });
+
+      const outcome = await waitForLauncherPinOutcome({
+        kind: 'widget',
+        dispatch,
+      });
+
+      if (!mountedRef.current) return;
+
+      if (outcome.status === 'pinned') {
+        setPinnedNatively(true);
+        setPinStatus('pinned');
+        setPinReason('');
+        setGlyphPhase('glyphed');
+        triggerHaptic('success');
+        await sleep(1000);
+        if (!mountedRef.current) return;
+        setGlyphPhase('idle');
+      } else {
+        setPinnedNatively(false);
+        setPinStatus(outcome.status);
+        setPinReason(outcome.reason || '');
+      }
+
       setIsCreatedOpen(true);
     } finally {
-      setIsSaving(false);
+      if (mountedRef.current) {
+        setGlyphPhase('idle');
+        setIsSaving(false);
+      }
     }
   };
 
@@ -782,10 +852,18 @@ export function WidgetEditorScreen({
         </div>
       </motion.div>
 
+      <GlyphingOverlay
+        phase={glyphPhase}
+        themeAccent={themeAccent}
+        targetLabel={`${getWidgetTemplateLabel(widget.type)} widget`}
+      />
+
       <WidgetCreatedSheet
         isOpen={isCreatedOpen}
         widget={widget}
         pinnedNatively={pinnedNatively}
+        pinStatus={pinStatus}
+        pinReason={pinReason}
         themeAccent={themeAccent}
         wallpaper={activeWallpaper}
         liveState={liveState}

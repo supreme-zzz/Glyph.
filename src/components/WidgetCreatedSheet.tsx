@@ -1,11 +1,12 @@
-import { Check, Home, Plus } from 'lucide-react';
+import { AlertCircle, Check, Home, Plus, RefreshCw } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import { WallpaperPreset } from '../data/wallpapers';
 import { getWidgetTemplateLabel } from '../data/widgets';
 import { WidgetLiveState } from '../hooks/useWidgetLiveState';
-import { ThemeAccent, WidgetConfig } from '../types';
+import { PinOutcomeStatus, ThemeAccent, WidgetConfig } from '../types';
+import { isNativeBridgeAvailable, pinNativeWidgetDetailed } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
 import { WidgetRenderer } from './WidgetRenderer';
@@ -14,6 +15,8 @@ interface WidgetCreatedSheetProps {
   isOpen: boolean;
   widget: WidgetConfig;
   pinnedNatively: boolean;
+  pinStatus?: PinOutcomeStatus;
+  pinReason?: string;
   themeAccent: ThemeAccent;
   wallpaper: WallpaperPreset;
   liveState: WidgetLiveState;
@@ -26,6 +29,8 @@ export function WidgetCreatedSheet({
   isOpen,
   widget,
   pinnedNatively,
+  pinStatus,
+  pinReason,
   themeAccent,
   wallpaper,
   liveState,
@@ -35,6 +40,11 @@ export function WidgetCreatedSheet({
 }: WidgetCreatedSheetProps) {
   const { sheetTransition, durationScale, animationStyle, animationSpeed } = useMotionSettings();
 
+  const resolvedStatus: PinOutcomeStatus =
+    pinStatus ??
+    (pinnedNatively ? 'pinned' : isNativeBridgeAvailable() ? 'rejected' : 'saved_only');
+  const isWarning = resolvedStatus === 'rejected' || resolvedStatus === 'unconfirmed';
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -43,6 +53,18 @@ export function WidgetCreatedSheet({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
+
+  const statusText =
+    resolvedStatus === 'pinned'
+      ? 'Pinned to Android home screen'
+      : resolvedStatus === 'rejected'
+        ? 'Launcher declined widget pin'
+        : resolvedStatus === 'unconfirmed'
+          ? 'Sent to launcher — not confirmed'
+          : 'Saved to Others widget library';
+
+  const titleText =
+    resolvedStatus === 'rejected' ? 'Widget saved, not pinned' : 'Widget ready';
 
   return (
     <AnimatePresence>
@@ -86,29 +108,50 @@ export function WidgetCreatedSheet({
                 />
               </motion.div>
 
-              <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-zinc-400">
-                <Check
-                  className="h-4 w-4"
-                  style={{ color: themeAccent.hex }}
-                  strokeWidth={2.5}
-                />
-                <span>
-                  {pinnedNatively
-                    ? 'Pinned to Android home screen'
-                    : 'Saved to Others widget library'}
-                </span>
+              <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-zinc-300">
+                {isWarning ? (
+                  <AlertCircle className="h-4 w-4 text-amber-400" strokeWidth={2.4} />
+                ) : (
+                  <Check
+                    className="h-4 w-4"
+                    style={{ color: themeAccent.hex }}
+                    strokeWidth={2.5}
+                  />
+                )}
+                <span>{statusText}</span>
               </div>
 
               <h2
                 id="widget-created-title"
                 className="text-[22px] font-bold tracking-[-0.02em] text-white"
               >
-                Widget ready
+                {titleText}
               </h2>
 
-              <p className="mt-1.5 max-w-[290px] text-[14px] leading-[1.45] text-zinc-400">
-                {getWidgetTemplateLabel(widget.type)} ({widget.size.replace('x', '×')}) saved in your custom style.
+              <p className="mt-1.5 max-w-[310px] text-[14px] leading-[1.45] text-zinc-400">
+                {isWarning && pinReason
+                  ? pinReason
+                  : `${getWidgetTemplateLabel(widget.type)} (${widget.size.replace('x', '×')}) saved in your custom style.`}
               </p>
+
+              {isWarning && isNativeBridgeAvailable() && widget.exportedDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    pinNativeWidgetDetailed({
+                      widgetId: widget.id,
+                      type: widget.type,
+                      size: widget.size,
+                      imageBase64: widget.exportedDataUrl || '',
+                    });
+                  }}
+                  className="mt-3 flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-4 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
+                  <span>Retry widget pin</span>
+                </button>
+              )}
 
               <div className="mt-6 flex w-full flex-col gap-2.5">
                 <button

@@ -36,8 +36,8 @@ import {
 import {
   hasNativeIconWidgetScale,
   isNativeBridgeAvailable,
-  pinNativeIconWidget,
-  pinNativeShortcut,
+  pinNativeIconWidgetDetailed,
+  pinNativeShortcutDetailed,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import {
@@ -286,22 +286,24 @@ export function BatchPackScreen({
           ? await renderWidgetScaledIconDataUrl(item.rendered, loadWidgetIconScale())
           : item.rendered;
 
-      const sent = removeWatermark
-        ? pinNativeIconWidget({
+      const dispatch = removeWatermark
+        ? pinNativeIconWidgetDetailed({
             packageName: item.app.packageName,
             label: item.app.name,
             iconBase64: widgetIconBase64,
           })
-        : pinNativeShortcut({
+        : pinNativeShortcutDetailed({
             packageName: item.app.packageName,
             label: item.app.name,
             iconBase64: item.rendered,
             shape,
           });
 
-      if (!sent) {
+      if (!dispatch.dispatched) {
         setAwaitingPinConfirm(false);
-        setQueuePausedNotice(`${item.app.name} is a custom app entry (saved to library).`);
+        setQueuePausedNotice(
+          dispatch.reason || `${item.app.name} could not be pinned by your launcher (saved to library).`
+        );
       }
     },
     [clearQueueTimers, shape, removeWatermark]

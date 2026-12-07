@@ -1,10 +1,30 @@
-import { IconShape, InstalledApp, WidgetSize, WidgetType } from '../types';
+import {
+  AppScanProgress,
+  IconShape,
+  InstalledApp,
+  LauncherCalibrationConfig,
+  LauncherScanResult,
+  PinDispatchResult,
+  PinOutcomeStatus,
+  WidgetSize,
+  WidgetType,
+} from '../types';
 
 interface AndroidBridgeInterface {
   getInstalledApps?: () => string;
+  startInstalledAppsScan?: (forceRefresh?: boolean) => boolean | void;
+  getInstalledAppsScanState?: () => string;
+  scanActiveLauncher?: () => string;
+  getLauncherWidgetConfig?: () => string;
+  setLauncherWidgetConfig?: (configJson: string) => boolean | void;
+  getBoundWidgetCount?: (kind: string) => number;
+  returnPickedIcon?: (iconBase64: string) => boolean | void;
   pinShortcut?: (payloadJson: string) => boolean | void;
+  pinShortcutWithStatus?: (payloadJson: string) => string;
   pinIconAsWidget?: (payloadJson: string) => boolean | void;
+  pinIconAsWidgetWithStatus?: (payloadJson: string) => string;
   pinWidget?: (payloadJson: string) => boolean | void;
+  pinWidgetWithStatus?: (payloadJson: string) => string;
   getBatteryInfo?: () => string;
   openAppSettings?: () => void;
   getAppUpdateInfo?: () => string;
@@ -33,6 +53,17 @@ interface NativeAppPayload {
   iconBase64?: string;
 }
 
+const DEFAULT_CALIBRATION: LauncherCalibrationConfig = {
+  iconScale: 100,
+  innerPaddingDp: 0,
+  verticalOffsetDp: 0,
+  cornerRadiusDp: 0,
+  showLabel: true,
+  labelSizeSp: 11,
+};
+
+const WEB_CALIBRATION_KEY = 'glyph_launcher_calibration_v1';
+
 function getAndroidBridge(): AndroidBridgeInterface | undefined {
   if (typeof window === 'undefined') return undefined;
   return (window as unknown as { Android?: AndroidBridgeInterface }).Android;
@@ -46,6 +77,27 @@ export function isNativeBridgeAvailable(): boolean {
       bridge?.pinWidget ||
       bridge?.getAppUpdateInfo
   );
+}
+
+export function isIconPickerMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('mode') === 'iconPicker';
+  } catch {
+    return false;
+  }
+}
+
+export function completeIconPickerSelection(iconBase64: string): boolean {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.returnPickedIcon === 'function') {
+      return bridge.returnPickedIcon(iconBase64) !== false;
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return false;
 }
 
 function normalizeIconDataUrl(item: NativeAppPayload): string | undefined {
@@ -79,6 +131,135 @@ export function readNativeAndroidApps(): InstalledApp[] {
   return [];
 }
 
+export function hasAsyncNativeAppScanner(): boolean {
+  const bridge = getAndroidBridge();
+  return typeof bridge?.startInstalledAppsScan === 'function';
+}
+
+export function startNativeAppsScan(forceRefresh = false): boolean {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.startInstalledAppsScan === 'function') {
+      return bridge.startInstalledAppsScan(forceRefresh) !== false;
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return false;
+}
+
+export function readNativeAppsScanState(): AppScanProgress | null {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.getInstalledAppsScanState === 'function') {
+      const parsed = JSON.parse(bridge.getInstalledAppsScanState()) as Partial<AppScanProgress>;
+      return {
+        running: Boolean(parsed.running),
+        done: Boolean(parsed.done),
+        scanned: typeof parsed.scanned === 'number' ? parsed.scanned : 0,
+        total: typeof parsed.total === 'number' ? parsed.total : 0,
+        currentName: parsed.currentName || '',
+        currentPkg: parsed.currentPkg || '',
+        hasCache: Boolean(parsed.hasCache),
+      };
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return null;
+}
+
+export function scanActiveLauncher(): LauncherScanResult | null {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.scanActiveLauncher === 'function') {
+      const raw = bridge.scanActiveLauncher();
+      const parsed = JSON.parse(raw) as Partial<LauncherScanResult>;
+      return {
+        packageName: parsed.packageName || '',
+        label: parsed.label || 'Default Launcher',
+        iconDataUrl: parsed.iconDataUrl || '',
+        supportsPinShortcut: Boolean(parsed.supportsPinShortcut),
+        shortcutRateLimited: Boolean(parsed.shortcutRateLimited),
+        supportsPinWidget: Boolean(parsed.supportsPinWidget),
+        supportsIconPicker: Boolean(parsed.supportsIconPicker),
+        iconWidgetCount: typeof parsed.iconWidgetCount === 'number' ? parsed.iconWidgetCount : 0,
+        customWidgetCount: typeof parsed.customWidgetCount === 'number' ? parsed.customWidgetCount : 0,
+        cellMinWidthDp: typeof parsed.cellMinWidthDp === 'number' ? parsed.cellMinWidthDp : 0,
+        cellMinHeightDp: typeof parsed.cellMinHeightDp === 'number' ? parsed.cellMinHeightDp : 0,
+        cellMaxWidthDp: typeof parsed.cellMaxWidthDp === 'number' ? parsed.cellMaxWidthDp : 0,
+        cellMaxHeightDp: typeof parsed.cellMaxHeightDp === 'number' ? parsed.cellMaxHeightDp : 0,
+        recommendedMode: parsed.recommendedMode || 'icon_widget',
+      };
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return null;
+}
+
+export function getLauncherCalibration(): LauncherCalibrationConfig {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.getLauncherWidgetConfig === 'function') {
+      const parsed = JSON.parse(bridge.getLauncherWidgetConfig()) as Partial<LauncherCalibrationConfig>;
+      return {
+        iconScale: typeof parsed.iconScale === 'number' ? parsed.iconScale : 100,
+        innerPaddingDp: typeof parsed.innerPaddingDp === 'number' ? parsed.innerPaddingDp : 0,
+        verticalOffsetDp: typeof parsed.verticalOffsetDp === 'number' ? parsed.verticalOffsetDp : 0,
+        cornerRadiusDp: typeof parsed.cornerRadiusDp === 'number' ? parsed.cornerRadiusDp : 0,
+        showLabel: typeof parsed.showLabel === 'boolean' ? parsed.showLabel : true,
+        labelSizeSp: typeof parsed.labelSizeSp === 'number' ? parsed.labelSizeSp : 11,
+      };
+    }
+  } catch {
+    // Fallback to web storage
+  }
+  try {
+    const raw = localStorage.getItem(WEB_CALIBRATION_KEY);
+    if (raw) {
+      return { ...DEFAULT_CALIBRATION, ...(JSON.parse(raw) as Partial<LauncherCalibrationConfig>) };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_CALIBRATION;
+}
+
+export function setLauncherCalibration(next: LauncherCalibrationConfig): boolean {
+  try {
+    localStorage.setItem(WEB_CALIBRATION_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.setLauncherWidgetConfig === 'function') {
+      return bridge.setLauncherWidgetConfig(JSON.stringify(next)) !== false;
+    }
+    if (typeof bridge?.setIconWidgetScale === 'function') {
+      bridge.setIconWidgetScale(Math.max(50, Math.min(115, Math.round(next.iconScale))));
+      return true;
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return false;
+}
+
+export function getNativeBoundWidgetCount(kind: 'icon' | 'widget'): number | null {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.getBoundWidgetCount === 'function') {
+      const n = Number(bridge.getBoundWidgetCount(kind));
+      return Number.isFinite(n) ? n : null;
+    }
+  } catch {
+    // Ignore outside native wrapper
+  }
+  return null;
+}
+
 export function readNativeBatteryInfo(): { level: number; charging: boolean } | null {
   try {
     const bridge = getAndroidBridge();
@@ -100,22 +281,71 @@ export function readNativeBatteryInfo(): { level: number; charging: boolean } | 
   return null;
 }
 
+export function pinNativeShortcutDetailed(payload: {
+  packageName: string;
+  label: string;
+  iconBase64: string;
+  shape: IconShape;
+}): PinDispatchResult {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.pinShortcutWithStatus === 'function') {
+      const parsed = JSON.parse(
+        bridge.pinShortcutWithStatus(JSON.stringify(payload))
+      ) as Partial<PinDispatchResult>;
+      return {
+        dispatched: Boolean(parsed.dispatched),
+        supported: Boolean(parsed.supported),
+        rateLimited: Boolean(parsed.rateLimited),
+        reason: parsed.reason || '',
+      };
+    }
+    if (typeof bridge?.pinShortcut === 'function') {
+      const result = bridge.pinShortcut(JSON.stringify(payload)) !== false;
+      return { dispatched: result, supported: result };
+    }
+  } catch {
+    // Running outside native Android WebView wrapper
+  }
+  return { dispatched: false, supported: false };
+}
+
 export function pinNativeShortcut(payload: {
   packageName: string;
   label: string;
   iconBase64: string;
   shape: IconShape;
 }): boolean {
+  return pinNativeShortcutDetailed(payload).dispatched;
+}
+
+export function pinNativeWidgetDetailed(payload: {
+  widgetId: string;
+  type: WidgetType;
+  size: WidgetSize;
+  imageBase64: string;
+}): PinDispatchResult {
   try {
     const bridge = getAndroidBridge();
-    if (typeof bridge?.pinShortcut === 'function') {
-      const result = bridge.pinShortcut(JSON.stringify(payload));
-      return result !== false;
+    if (typeof bridge?.pinWidgetWithStatus === 'function') {
+      const parsed = JSON.parse(
+        bridge.pinWidgetWithStatus(JSON.stringify(payload))
+      ) as Partial<PinDispatchResult>;
+      return {
+        dispatched: Boolean(parsed.dispatched),
+        supported: Boolean(parsed.supported),
+        beforeCount: typeof parsed.beforeCount === 'number' ? parsed.beforeCount : undefined,
+        reason: parsed.reason || '',
+      };
+    }
+    if (typeof bridge?.pinWidget === 'function') {
+      const result = bridge.pinWidget(JSON.stringify(payload)) !== false;
+      return { dispatched: result, supported: result };
     }
   } catch {
     // Running outside native Android WebView wrapper
   }
-  return false;
+  return { dispatched: false, supported: false };
 }
 
 export function pinNativeWidget(payload: {
@@ -124,16 +354,35 @@ export function pinNativeWidget(payload: {
   size: WidgetSize;
   imageBase64: string;
 }): boolean {
+  return pinNativeWidgetDetailed(payload).dispatched;
+}
+
+export function pinNativeIconWidgetDetailed(payload: {
+  packageName: string;
+  label: string;
+  iconBase64: string;
+}): PinDispatchResult {
   try {
     const bridge = getAndroidBridge();
-    if (typeof bridge?.pinWidget === 'function') {
-      const result = bridge.pinWidget(JSON.stringify(payload));
-      return result !== false;
+    if (typeof bridge?.pinIconAsWidgetWithStatus === 'function') {
+      const parsed = JSON.parse(
+        bridge.pinIconAsWidgetWithStatus(JSON.stringify(payload))
+      ) as Partial<PinDispatchResult>;
+      return {
+        dispatched: Boolean(parsed.dispatched),
+        supported: Boolean(parsed.supported),
+        beforeCount: typeof parsed.beforeCount === 'number' ? parsed.beforeCount : undefined,
+        reason: parsed.reason || '',
+      };
+    }
+    if (typeof bridge?.pinIconAsWidget === 'function') {
+      const result = bridge.pinIconAsWidget(JSON.stringify(payload)) !== false;
+      return { dispatched: result, supported: result };
     }
   } catch {
-    // Running outside native Android WebView wrapper
+    // Ignore outside native wrapper
   }
-  return false;
+  return { dispatched: false, supported: false };
 }
 
 export function pinNativeIconWidget(payload: {
@@ -141,16 +390,103 @@ export function pinNativeIconWidget(payload: {
   label: string;
   iconBase64: string;
 }): boolean {
-  try {
-    const bridge = getAndroidBridge();
-    if (typeof bridge?.pinIconAsWidget === 'function') {
-      const result = bridge.pinIconAsWidget(JSON.stringify(payload));
-      return result !== false;
-    }
-  } catch {
-    // Ignore outside native wrapper
+  return pinNativeIconWidgetDetailed(payload).dispatched;
+}
+
+export async function waitForLauncherPinOutcome(params: {
+  kind: 'shortcut' | 'icon_widget' | 'widget';
+  dispatch: PinDispatchResult;
+}): Promise<{ status: PinOutcomeStatus; reason?: string }> {
+  if (!isNativeBridgeAvailable()) {
+    return { status: 'saved_only' };
   }
-  return false;
+
+  const { kind, dispatch } = params;
+  if (!dispatch.dispatched) {
+    return {
+      status: 'rejected',
+      reason:
+        dispatch.reason ||
+        'Your active launcher declined or does not support this pin request.',
+    };
+  }
+
+  return new Promise<{ status: PinOutcomeStatus; reason?: string }>((resolve) => {
+    let settled = false;
+    let focusGraceTimer: number | null = null;
+    let maxTimer: number | null = null;
+
+    const cleanup = () => {
+      if (focusGraceTimer !== null) window.clearTimeout(focusGraceTimer);
+      if (maxTimer !== null) window.clearTimeout(maxTimer);
+      window.removeEventListener('glyph-pin-confirmed', onConfirmed);
+      window.removeEventListener('glyph-host-focus', onFocusReturned);
+      window.removeEventListener('focus', onFocusReturned);
+    };
+
+    const finish = (result: { status: PinOutcomeStatus; reason?: string }) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const checkWidgetCount = (): boolean => {
+      if (kind === 'shortcut') return false;
+      const before = dispatch.beforeCount;
+      if (typeof before !== 'number') return false;
+      const after = getNativeBoundWidgetCount(kind === 'icon_widget' ? 'icon' : 'widget');
+      return typeof after === 'number' && after > before;
+    };
+
+    const onConfirmed = () => {
+      finish({ status: 'pinned' });
+    };
+
+    const onFocusReturned = () => {
+      if (checkWidgetCount()) {
+        finish({ status: 'pinned' });
+        return;
+      }
+      if (focusGraceTimer !== null) window.clearTimeout(focusGraceTimer);
+      focusGraceTimer = window.setTimeout(() => {
+        if (checkWidgetCount()) {
+          finish({ status: 'pinned' });
+        } else if (kind === 'shortcut') {
+          finish({
+            status: 'unconfirmed',
+            reason:
+              'Shortcut request was sent, but the launcher did not confirm adding it. Check your home screen or shortcut permission.',
+          });
+        } else {
+          finish({
+            status: 'rejected',
+            reason:
+              'Launcher dismissed or blocked adding the widget to the home screen.',
+          });
+        }
+      }, 650);
+    };
+
+    window.addEventListener('glyph-pin-confirmed', onConfirmed);
+    window.addEventListener('glyph-host-focus', onFocusReturned);
+    window.addEventListener('focus', onFocusReturned);
+
+    // If the launcher dropped the request without opening any dialog at all
+    maxTimer = window.setTimeout(() => {
+      if (checkWidgetCount()) {
+        finish({ status: 'pinned' });
+      } else {
+        finish({
+          status: kind === 'shortcut' ? 'unconfirmed' : 'rejected',
+          reason:
+            kind === 'shortcut'
+              ? 'Launcher did not confirm the shortcut placement.'
+              : 'Launcher did not place the widget on the home screen.',
+        });
+      }
+    }, 8500);
+  });
 }
 
 export function hasNativeIconWidgetScale(): boolean {
@@ -168,7 +504,7 @@ export function getNativeIconWidgetScale(): number | null {
     if (typeof bridge?.getIconWidgetScale === 'function') {
       const value = Number(bridge.getIconWidgetScale());
       if (Number.isFinite(value)) {
-        return Math.max(50, Math.min(115, Math.round(value)));
+        return Math.max(50, Math.min(130, Math.round(value)));
       }
     }
   } catch {
@@ -181,7 +517,7 @@ export function setNativeIconWidgetScale(scalePercent: number): boolean {
   try {
     const bridge = getAndroidBridge();
     if (typeof bridge?.setIconWidgetScale === 'function') {
-      bridge.setIconWidgetScale(Math.max(50, Math.min(115, Math.round(scalePercent))));
+      bridge.setIconWidgetScale(Math.max(50, Math.min(130, Math.round(scalePercent))));
       return true;
     }
   } catch {
@@ -268,67 +604,4 @@ export function openNativeExternalUrl(url: string): boolean {
   return false;
 }
 
-export const KOTLIN_BRIDGE_SNIPPET = `class GlyphBridge(private val context: Context) {
-  private fun drawableToBase64(drawable: Drawable): String {
-    val size = 96
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    drawable.setBounds(0, 0, size, size)
-    drawable.draw(canvas)
-    val out = ByteArrayOutputStream()
-    bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
-    return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-  }
-
-  @JavascriptInterface
-  fun getInstalledApps(): String {
-    val pm = context.packageManager
-    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val apps = pm.queryIntentActivities(intent, 0).map {
-      mapOf(
-        "name" to it.loadLabel(pm).toString(),
-        "packageName" to it.activityInfo.packageName,
-        "iconDataUrl" to drawableToBase64(it.loadIcon(pm))
-      )
-    }
-    return JSONArray(apps).toString()
-  }
-
-  @JavascriptInterface
-  fun getBatteryInfo(): String {
-    val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-    val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-    val charging = bm.isCharging
-    return JSONObject(mapOf("level" to level, "charging" to charging)).toString()
-  }
-
-  @JavascriptInterface
-  fun pinShortcut(payloadJson: String): Boolean {
-    val json = JSONObject(payloadJson)
-    val pkg = json.getString("packageName")
-    val label = json.getString("label")
-    val b64 = json.getString("iconBase64").substringAfter("base64,")
-    val bytes = Base64.decode(b64, Base64.DEFAULT)
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-    val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-    val shortcut = ShortcutInfoCompat.Builder(context, "$pkg-$label")
-      .setShortLabel(label)
-      .setIcon(IconCompat.createWithBitmap(bitmap))
-      .setIntent(launch)
-      .build()
-    return ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
-  }
-
-  @JavascriptInterface
-  fun pinWidget(payloadJson: String): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-    val mgr = AppWidgetManager.getInstance(context)
-    if (!mgr.isRequestPinAppWidgetSupported) return false
-    val json = JSONObject(payloadJson)
-    // Save widget config & bitmap to SharedPreferences for GlyphWidgetProvider
-    context.getSharedPreferences("glyph_widgets", Context.MODE_PRIVATE)
-      .edit().putString("latest_widget", payloadJson).apply()
-    val provider = ComponentName(context, GlyphWidgetProvider::class.java)
-    return mgr.requestPinAppWidget(provider, null, null)
-  }
-}`;
+export const KOTLIN_BRIDGE_SNIPPET = `// See android/app/src/main/java/com/glyph/studio/GlyphBridge.kt`;

@@ -213,3 +213,60 @@ export interface SavedShortcut {
   style: IconStyleConfig;
   createdAt: number;
 }
+
+export type LauncherPinMode =
+  | 'icon_picker'
+  | 'icon_widget'
+  | 'pinned_shortcut'
+  | 'manual_widget';
+
+export interface LauncherScanResult {
+  packageName: string;
+  label: string;
+  iconDataUrl: string;
+  supportsPinShortcut: boolean;
+  shortcutRateLimited: boolean;
+  supportsPinWidget: boolean;
+  supportsIconPicker: boolean;
+  iconWidgetCount: number;
+  customWidgetCount: number;
+  cellMinWidthDp: number;
+  cellMinHeightDp: number;
+  cellMaxWidthDp: number;
+  cellMaxHeightDp: number;
+  recommendedMode: LauncherPinMode;
+}
+
+export interface LauncherCalibrationConfig {
+  iconScale: number;
+  innerPaddingDp: number;
+  verticalOffsetDp: number;
+  cornerRadiusDp: number;
+  showLabel: boolean;
+  labelSizeSp: number;
+}
+
+export interface AppScanProgress {
+  running: boolean;
+  done: boolean;
+  scanned: number;
+  total: number;
+  currentName: string;
+  currentPkg: string;
+  hasCache?: boolean;
+}
+
+export type PinOutcomeStatus =
+  | 'pinned'
+  | 'rejected'
+  | 'unconfirmed'
+  | 'saved_only';
+
+export interface PinDispatchResult {
+  dispatched: boolean;
+  supported: boolean;
+  rateLimited?: boolean;
+  beforeCount?: number;
+  reason?: string;
+}
+

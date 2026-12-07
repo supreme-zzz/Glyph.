@@ -1,10 +1,12 @@
 package com.glyph.studio
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -20,11 +22,15 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -99,14 +105,57 @@ class GlyphBridge(
     @Volatile
     private var isUpdateTaskRunning: Boolean = false
 
-    private fun drawableToBase64(drawable: Drawable): String {
-        val size = 144
+    @Volatile
+    private var scanRunning: Boolean = false
+
+    @Volatile
+    private var scanDone: Boolean = false
+
+    @Volatile
+    private var scanTotal: Int = 0
+
+    @Volatile
+    private var scanCompleted: Int = 0
+
+    @Volatile
+    private var scanCurrentName: String = ""
+
+    @Volatile
+    private var scanCurrentPkg: String = ""
+
+    @Volatile
+    private var cachedAppsJson: String = ""
+
+    private fun <T> runOnMainSync(timeoutMs: Long = 2000L, block: () -> T): T? {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return try {
+                block()
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val ref = AtomicReference<T?>(null)
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            try {
+                ref.set(block())
+            } catch (_: Exception) {
+                ref.set(null)
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        return ref.get()
+    }
+
+    private fun drawableToBase64(drawable: Drawable, size: Int = 96): String {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, size, size)
         drawable.draw(canvas)
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.compress(Bitmap.CompressFormat.PNG, 92, out)
         bitmap.recycle()
         return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
@@ -414,8 +463,112 @@ class GlyphBridge(
         return true
     }
 
+    private fun notifyAppScanProgress() {
+        companionHandler.post {
+            val payload = JSONObject().apply {
+                put("running", scanRunning)
+                put("done", scanDone)
+                put("scanned", scanCompleted)
+                put("total", scanTotal)
+                put("currentName", scanCurrentName)
+                put("currentPkg", scanCurrentPkg)
+            }.toString()
+            activeWebViewProvider?.invoke()?.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('glyph-app-scan',{detail:$payload}));",
+                null
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun startInstalledAppsScan(forceRefresh: Boolean = false): Boolean {
+        if (scanRunning) return true
+        if (!forceRefresh && scanDone && cachedAppsJson.isNotBlank()) {
+            notifyAppScanProgress()
+            return true
+        }
+
+        scanRunning = true
+        scanDone = false
+        scanCompleted = 0
+        scanTotal = 0
+        scanCurrentName = ""
+        scanCurrentPkg = ""
+
+        Thread {
+            try {
+                val pm = context.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val resolved = pm.queryIntentActivities(intent, 0)
+                    .filter {
+                        val pkg = it.activityInfo?.packageName
+                        pkg != null && pkg != context.packageName
+                    }
+                    .distinctBy { it.activityInfo?.packageName }
+
+                scanTotal = resolved.size
+                notifyAppScanProgress()
+
+                data class AppEntry(val name: String, val packageName: String, val iconDataUrl: String)
+
+                val entries = mutableListOf<AppEntry>()
+                for ((index, info) in resolved.withIndex()) {
+                    try {
+                        val pkg = info.activityInfo?.packageName ?: continue
+                        val label = info.loadLabel(pm).toString().trim()
+                        if (label.isEmpty()) continue
+                        scanCurrentName = label
+                        scanCurrentPkg = pkg
+                        val icon = drawableToBase64(info.loadIcon(pm), 96)
+                        entries.add(AppEntry(label, pkg, icon))
+                    } catch (_: Exception) {
+                        // Skip unreadable package
+                    } finally {
+                        scanCompleted = index + 1
+                        if (scanCompleted == scanTotal || scanCompleted % 4 == 0) {
+                            notifyAppScanProgress()
+                        }
+                    }
+                }
+
+                val sorted = entries.sortedBy { it.name.lowercase() }
+                val array = JSONArray()
+                for (entry in sorted) {
+                    val obj = JSONObject()
+                    obj.put("name", entry.name)
+                    obj.put("packageName", entry.packageName)
+                    obj.put("iconDataUrl", entry.iconDataUrl)
+                    array.put(obj)
+                }
+                cachedAppsJson = array.toString()
+            } finally {
+                scanRunning = false
+                scanDone = true
+                notifyAppScanProgress()
+            }
+        }.start()
+
+        return true
+    }
+
+    @JavascriptInterface
+    fun getInstalledAppsScanState(): String {
+        return JSONObject().apply {
+            put("running", scanRunning)
+            put("done", scanDone)
+            put("scanned", scanCompleted)
+            put("total", scanTotal)
+            put("currentName", scanCurrentName)
+            put("currentPkg", scanCurrentPkg)
+            put("hasCache", cachedAppsJson.isNotBlank())
+        }.toString()
+    }
+
     @JavascriptInterface
     fun getInstalledApps(): String {
+        if (cachedAppsJson.isNotBlank()) {
+            return cachedAppsJson
+        }
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = pm.queryIntentActivities(intent, 0)
@@ -432,7 +585,7 @@ class GlyphBridge(
                 val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
                 val label = info.loadLabel(pm).toString().trim()
                 if (label.isEmpty()) return@mapNotNull null
-                val icon = drawableToBase64(info.loadIcon(pm))
+                val icon = drawableToBase64(info.loadIcon(pm), 96)
                 AppEntry(label, pkg, icon)
             } catch (_: Exception) {
                 null
@@ -447,7 +600,11 @@ class GlyphBridge(
             obj.put("iconDataUrl", entry.iconDataUrl)
             array.put(obj)
         }
-        return array.toString()
+        cachedAppsJson = array.toString()
+        scanTotal = entries.size
+        scanCompleted = entries.size
+        scanDone = true
+        return cachedAppsJson
     }
 
     @JavascriptInterface
@@ -488,7 +645,196 @@ class GlyphBridge(
     }
 
     @JavascriptInterface
-    fun pinShortcut(payloadJson: String): Boolean {
+    fun scanActiveLauncher(): String {
+        return try {
+            val pm = context.packageManager
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            val rawPkg = resolved?.activityInfo?.packageName ?: ""
+            val pkg = if (rawPkg == "android" || rawPkg == "com.android.internal.app") "" else rawPkg
+            val label = if (pkg.isNotBlank()) {
+                resolved?.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+            } else {
+                "Default Launcher"
+            }
+            val iconDataUrl = if (pkg.isNotBlank() && resolved != null) {
+                try {
+                    drawableToBase64(resolved.loadIcon(pm), 96)
+                } catch (_: Exception) {
+                    ""
+                }
+            } else {
+                ""
+            }
+
+            val sm = context.getSystemService(ShortcutManager::class.java)
+            val supportsPinShortcut = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
+            val shortcutRateLimited = sm?.isRateLimitingActive == true
+
+            val widgetMgr = AppWidgetManager.getInstance(context)
+            val supportsPinWidget = widgetMgr.isRequestPinAppWidgetSupported
+            val iconWidgetCount = widgetMgr.getAppWidgetIds(
+                ComponentName(context, GlyphIconWidgetProvider::class.java)
+            ).size
+            val customWidgetCount = widgetMgr.getAppWidgetIds(
+                ComponentName(context, GlyphWidgetProvider::class.java)
+            ).size
+
+            val lowerPkg = pkg.lowercase()
+            val lowerLabel = label.lowercase()
+            val supportsIconPicker = lowerPkg.contains("nova") ||
+                lowerPkg.contains("lawnchair") ||
+                lowerPkg.contains("supernova") ||
+                lowerPkg.contains("smartlauncher") ||
+                lowerPkg.contains("ginlemon") ||
+                lowerPkg.contains("hyperion") ||
+                lowerPkg.contains("actionlauncher") ||
+                lowerPkg.contains("pear") ||
+                lowerPkg.contains("niagara") ||
+                lowerPkg.contains("neo") ||
+                lowerLabel.contains("supernova") ||
+                lowerLabel.contains("nova") ||
+                lowerLabel.contains("lawnchair")
+
+            val prefs = context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+            val cellMinW = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MIN_W, 0)
+            val cellMinH = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MIN_H, 0)
+            val cellMaxW = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MAX_W, 0)
+            val cellMaxH = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MAX_H, 0)
+
+            val recommendedMode = when {
+                supportsPinShortcut && !supportsPinWidget && supportsIconPicker -> "icon_picker"
+                supportsPinWidget -> "icon_widget"
+                supportsPinShortcut -> "pinned_shortcut"
+                else -> "manual_widget"
+            }
+
+            JSONObject().apply {
+                put("packageName", pkg)
+                put("label", label)
+                put("iconDataUrl", iconDataUrl)
+                put("supportsPinShortcut", supportsPinShortcut)
+                put("shortcutRateLimited", shortcutRateLimited)
+                put("supportsPinWidget", supportsPinWidget)
+                put("supportsIconPicker", supportsIconPicker)
+                put("iconWidgetCount", iconWidgetCount)
+                put("customWidgetCount", customWidgetCount)
+                put("cellMinWidthDp", cellMinW)
+                put("cellMinHeightDp", cellMinH)
+                put("cellMaxWidthDp", cellMaxW)
+                put("cellMaxHeightDp", cellMaxH)
+                put("recommendedMode", recommendedMode)
+            }.toString()
+        } catch (_: Exception) {
+            "{}"
+        }
+    }
+
+    @JavascriptInterface
+    fun getLauncherWidgetConfig(): String {
+        val prefs = context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+        return JSONObject().apply {
+            put(
+                "iconScale",
+                prefs.getInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, GlyphIconWidgetProvider.DEFAULT_ICON_SCALE)
+                    .coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
+            )
+            put("innerPaddingDp", prefs.getInt(GlyphIconWidgetProvider.PREF_INNER_PADDING_DP, 0).coerceIn(0, 20))
+            put("verticalOffsetDp", prefs.getInt(GlyphIconWidgetProvider.PREF_VERTICAL_OFFSET_DP, 0).coerceIn(-12, 12))
+            put("cornerRadiusDp", prefs.getInt(GlyphIconWidgetProvider.PREF_CORNER_RADIUS_DP, 0).coerceIn(0, 28))
+            put("showLabel", prefs.getBoolean(GlyphIconWidgetProvider.PREF_SHOW_LABEL, true))
+            put("labelSizeSp", prefs.getInt(GlyphIconWidgetProvider.PREF_LABEL_SIZE_SP, 11).coerceIn(9, 14))
+        }.toString()
+    }
+
+    @JavascriptInterface
+    fun setLauncherWidgetConfig(configJson: String): Boolean {
+        return try {
+            val json = JSONObject(configJson)
+            val editor = context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            if (json.has("iconScale")) {
+                editor.putInt(
+                    GlyphIconWidgetProvider.PREF_ICON_SCALE,
+                    json.optInt("iconScale", 100)
+                        .coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
+                )
+            }
+            if (json.has("innerPaddingDp")) {
+                editor.putInt(GlyphIconWidgetProvider.PREF_INNER_PADDING_DP, json.optInt("innerPaddingDp", 0).coerceIn(0, 20))
+            }
+            if (json.has("verticalOffsetDp")) {
+                editor.putInt(GlyphIconWidgetProvider.PREF_VERTICAL_OFFSET_DP, json.optInt("verticalOffsetDp", 0).coerceIn(-12, 12))
+            }
+            if (json.has("cornerRadiusDp")) {
+                editor.putInt(GlyphIconWidgetProvider.PREF_CORNER_RADIUS_DP, json.optInt("cornerRadiusDp", 0).coerceIn(0, 28))
+            }
+            if (json.has("showLabel")) {
+                editor.putBoolean(GlyphIconWidgetProvider.PREF_SHOW_LABEL, json.optBoolean("showLabel", true))
+            }
+            if (json.has("labelSizeSp")) {
+                editor.putInt(GlyphIconWidgetProvider.PREF_LABEL_SIZE_SP, json.optInt("labelSizeSp", 11).coerceIn(9, 14))
+            }
+            editor.apply()
+            mainHandler.post {
+                GlyphIconWidgetProvider.refreshAllWidgets(context)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun getBoundWidgetCount(kind: String): Int {
+        return try {
+            val mgr = AppWidgetManager.getInstance(context)
+            val cls = if (kind == "icon") {
+                GlyphIconWidgetProvider::class.java
+            } else {
+                GlyphWidgetProvider::class.java
+            }
+            mgr.getAppWidgetIds(ComponentName(context, cls)).size
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    @JavascriptInterface
+    fun returnPickedIcon(iconBase64: String): Boolean {
+        return try {
+            val activity = context as? Activity ?: return false
+            val b64 = if (iconBase64.contains("base64,")) iconBase64.substringAfter("base64,") else iconBase64
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
+            val bitmap = scaleBitmap(decoded, 192)
+
+            val outDir = File(context.cacheDir, "picked_icons").apply { mkdirs() }
+            val outFile = File(outDir, "glyph_pick_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { fos ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+
+            val resultIntent = Intent().apply {
+                data = uri
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra("icon", bitmap)
+                putExtra(Intent.EXTRA_SHORTCUT_ICON, bitmap)
+            }
+
+            mainHandler.post {
+                activity.setResult(Activity.RESULT_OK, resultIntent)
+                activity.finish()
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun pinShortcutWithStatus(payloadJson: String): String {
+        val statusObj = JSONObject()
         return try {
             val json = JSONObject(payloadJson)
             val pkg = json.getString("packageName")
@@ -496,20 +842,28 @@ class GlyphBridge(
             val rawIcon = json.getString("iconBase64")
             val b64 = if (rawIcon.contains("base64,")) rawIcon.substringAfter("base64,") else rawIcon
             val bytes = Base64.decode(b64, Base64.DEFAULT)
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run {
+                statusObj.put("dispatched", false)
+                statusObj.put("supported", true)
+                statusObj.put("reason", "Could not decode icon bitmap")
+                return statusObj.toString()
+            }
             val bitmap = scaleBitmap(decoded, 256)
 
-            val targetLaunch = context.packageManager.getLaunchIntentForPackage(pkg) ?: run {
+            val targetLaunch = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (targetLaunch == null || targetLaunch.component == null) {
                 mainHandler.post {
                     Toast.makeText(
                         context,
-                        "Only scanned phone apps can be pinned directly (custom entries download as PNG)",
+                        "Only scanned phone apps can be pinned directly",
                         Toast.LENGTH_LONG
                     ).show()
                 }
-                return false
+                statusObj.put("dispatched", false)
+                statusObj.put("supported", true)
+                statusObj.put("reason", "Custom entries cannot launch an installed package directly")
+                return statusObj.toString()
             }
-            if (targetLaunch.component == null) return false
 
             val proxyIntent = Intent(context, LauncherProxyActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
@@ -526,7 +880,11 @@ class GlyphBridge(
                 .setIntent(proxyIntent)
                 .build()
 
-            if (ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+            val supported = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
+            val sm = context.getSystemService(ShortcutManager::class.java)
+            val rateLimited = sm?.isRateLimitingActive == true
+
+            if (supported) {
                 val callbackIntent = Intent(context, ShortcutPinReceiver::class.java).apply {
                     putExtra(ShortcutPinReceiver.EXTRA_LABEL, label)
                 }
@@ -536,37 +894,41 @@ class GlyphBridge(
                     callbackIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                mainHandler.post {
-                    try {
-                        val sm = context.getSystemService(ShortcutManager::class.java)
-                        if (sm?.isRateLimitingActive == true) {
-                            Toast.makeText(
-                                context,
-                                "Android rate-limited shortcuts—try 'Pin as 1x1 Widget' below",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                        val sent = ShortcutManagerCompat.requestPinShortcut(
-                            context,
-                            shortcut,
-                            callbackPending.intentSender
-                        )
-                        if (!sent) {
-                            Toast.makeText(
-                                context,
-                                "Blocked by phone settings—tap 'Allow Home screen shortcuts' or use 1x1 Widget",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    } catch (e: Exception) {
+                val sent = runOnMainSync(2500L) {
+                    if (rateLimited) {
                         Toast.makeText(
                             context,
-                            "Pin error: ${e.message ?: "unknown"}",
+                            "Android rate-limited shortcuts—try 'Pin as 1x1 Widget' below",
                             Toast.LENGTH_LONG
                         ).show()
                     }
-                }
-                true
+                    val ok = ShortcutManagerCompat.requestPinShortcut(
+                        context,
+                        shortcut,
+                        callbackPending.intentSender
+                    )
+                    if (!ok) {
+                        Toast.makeText(
+                            context,
+                            "Launcher declined shortcut—allow Home screen shortcuts or use 1x1 Widget",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    ok
+                } ?: false
+
+                statusObj.put("dispatched", sent)
+                statusObj.put("supported", true)
+                statusObj.put("rateLimited", rateLimited)
+                statusObj.put(
+                    "reason",
+                    when {
+                        sent -> ""
+                        rateLimited -> "Android temporarily rate-limited shortcut pinning"
+                        else -> "Launcher declined shortcut request"
+                    }
+                )
+                statusObj.toString()
             } else {
                 @Suppress("DEPRECATION")
                 val legacyIntent = Intent("com.android.launcher.action.INSTALL_SHORTCUT").apply {
@@ -577,27 +939,37 @@ class GlyphBridge(
                 mainHandler.post {
                     context.sendBroadcast(legacyIntent)
                 }
-                true
+                statusObj.put("dispatched", false)
+                statusObj.put("supported", false)
+                statusObj.put("rateLimited", rateLimited)
+                statusObj.put("reason", "Active launcher does not support standard shortcut pinning")
+                statusObj.toString()
             }
+        } catch (e: Exception) {
+            statusObj.put("dispatched", false)
+            statusObj.put("supported", false)
+            statusObj.put("reason", e.message ?: "Shortcut pin failed")
+            statusObj.toString()
+        }
+    }
+
+    @JavascriptInterface
+    fun pinShortcut(payloadJson: String): Boolean {
+        return try {
+            JSONObject(pinShortcutWithStatus(payloadJson)).optBoolean("dispatched", false)
         } catch (_: Exception) {
             false
         }
     }
 
     @JavascriptInterface
-    fun pinIconAsWidget(payloadJson: String): Boolean {
+    fun pinIconAsWidgetWithStatus(payloadJson: String): String {
+        val statusObj = JSONObject()
         return try {
             val mgr = AppWidgetManager.getInstance(context)
-            if (!mgr.isRequestPinAppWidgetSupported) {
-                mainHandler.post {
-                    Toast.makeText(
-                        context,
-                        "Your launcher does not support pinning widgets directly—add 'Glyph App Icon (1x1)' from your Widgets menu",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                return false
-            }
+            val beforeCount = mgr.getAppWidgetIds(
+                ComponentName(context, GlyphIconWidgetProvider::class.java)
+            ).size
 
             val json = JSONObject(payloadJson)
             val pkg = json.getString("packageName")
@@ -605,7 +977,13 @@ class GlyphBridge(
             val rawIcon = json.getString("iconBase64")
             val b64 = if (rawIcon.contains("base64,")) rawIcon.substringAfter("base64,") else rawIcon
             val bytes = Base64.decode(b64, Base64.DEFAULT)
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run {
+                statusObj.put("dispatched", false)
+                statusObj.put("supported", mgr.isRequestPinAppWidgetSupported)
+                statusObj.put("beforeCount", beforeCount)
+                statusObj.put("reason", "Could not decode icon image")
+                return statusObj.toString()
+            }
             val bitmap = scaleBitmap(decoded, 320)
 
             val out = ByteArrayOutputStream()
@@ -618,6 +996,24 @@ class GlyphBridge(
                 .putString("pending_pkg", pkg)
                 .putString("pending_label", label)
                 .apply()
+
+            if (!mgr.isRequestPinAppWidgetSupported) {
+                mainHandler.post {
+                    Toast.makeText(
+                        context,
+                        "Launcher blocks remote widget pins—add 'Glyph App Icon (1x1)' from Widgets menu",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                statusObj.put("dispatched", false)
+                statusObj.put("supported", false)
+                statusObj.put("beforeCount", beforeCount)
+                statusObj.put(
+                    "reason",
+                    "Your active launcher does not support remote 1×1 widget pinning (add from Widgets drawer or use Shortcut mode)"
+                )
+                return statusObj.toString()
+            }
 
             val provider = ComponentName(context, GlyphIconWidgetProvider::class.java)
             val pinnedIntent = Intent(context, GlyphIconWidgetProvider::class.java).apply {
@@ -636,17 +1032,38 @@ class GlyphBridge(
                 PendingIntent.FLAG_UPDATE_CURRENT or mutabilityFlag
             )
 
-            mainHandler.post {
-                val ok = mgr.requestPinAppWidget(provider, null, successCallback)
-                if (!ok) {
+            val ok = runOnMainSync(2500L) {
+                val requested = mgr.requestPinAppWidget(provider, null, successCallback)
+                if (!requested) {
                     Toast.makeText(
                         context,
-                        "Add 'Glyph App Icon (1x1)' from your phone's Widgets menu",
+                        "Launcher rejected 1×1 widget pin—try adding from Widgets menu",
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            }
-            true
+                requested
+            } ?: false
+
+            statusObj.put("dispatched", ok)
+            statusObj.put("supported", true)
+            statusObj.put("beforeCount", beforeCount)
+            statusObj.put(
+                "reason",
+                if (ok) "" else "Launcher rejected the 1×1 icon widget request"
+            )
+            statusObj.toString()
+        } catch (e: Exception) {
+            statusObj.put("dispatched", false)
+            statusObj.put("supported", false)
+            statusObj.put("reason", e.message ?: "1×1 widget pin failed")
+            statusObj.toString()
+        }
+    }
+
+    @JavascriptInterface
+    fun pinIconAsWidget(payloadJson: String): Boolean {
+        return try {
+            JSONObject(pinIconAsWidgetWithStatus(payloadJson)).optBoolean("dispatched", false)
         } catch (_: Exception) {
             false
         }
@@ -676,10 +1093,13 @@ class GlyphBridge(
     }
 
     @JavascriptInterface
-    fun pinWidget(payloadJson: String): Boolean {
+    fun pinWidgetWithStatus(payloadJson: String): String {
+        val statusObj = JSONObject()
         return try {
             val mgr = AppWidgetManager.getInstance(context)
-            if (!mgr.isRequestPinAppWidgetSupported) return false
+            val beforeCount = mgr.getAppWidgetIds(
+                ComponentName(context, GlyphWidgetProvider::class.java)
+            ).size
 
             val json = JSONObject(payloadJson)
             val rawImg = json.optString("imageBase64", "")
@@ -703,6 +1123,24 @@ class GlyphBridge(
                 .putString("latest_widget", payloadJson)
                 .apply()
 
+            if (!mgr.isRequestPinAppWidgetSupported) {
+                mainHandler.post {
+                    Toast.makeText(
+                        context,
+                        "Launcher blocked widget pin—place 'Glyph Widget' manually from Widgets drawer",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                statusObj.put("dispatched", false)
+                statusObj.put("supported", false)
+                statusObj.put("beforeCount", beforeCount)
+                statusObj.put(
+                    "reason",
+                    "Your active launcher doesn't allow auto-pinning widgets—open its Widgets menu and add 'Glyph Widget' manually"
+                )
+                return statusObj.toString()
+            }
+
             val provider = ComponentName(context, GlyphWidgetProvider::class.java)
             val pinnedIntent = Intent(context, GlyphWidgetProvider::class.java).apply {
                 action = GlyphWidgetProvider.ACTION_WIDGET_PINNED
@@ -719,10 +1157,38 @@ class GlyphBridge(
                 PendingIntent.FLAG_UPDATE_CURRENT or mutabilityFlag
             )
 
-            mainHandler.post {
-                mgr.requestPinAppWidget(provider, null, successCallback)
-            }
-            true
+            val ok = runOnMainSync(2500L) {
+                val requested = mgr.requestPinAppWidget(provider, null, successCallback)
+                if (!requested) {
+                    Toast.makeText(
+                        context,
+                        "Launcher rejected widget pin—try placing 'Glyph Widget' from Widgets menu",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                requested
+            } ?: false
+
+            statusObj.put("dispatched", ok)
+            statusObj.put("supported", true)
+            statusObj.put("beforeCount", beforeCount)
+            statusObj.put(
+                "reason",
+                if (ok) "" else "Launcher rejected the widget pin request"
+            )
+            statusObj.toString()
+        } catch (e: Exception) {
+            statusObj.put("dispatched", false)
+            statusObj.put("supported", false)
+            statusObj.put("reason", e.message ?: "Widget pin failed")
+            statusObj.toString()
+        }
+    }
+
+    @JavascriptInterface
+    fun pinWidget(payloadJson: String): Boolean {
+        return try {
+            JSONObject(pinWidgetWithStatus(payloadJson)).optBoolean("dispatched", false)
         } catch (_: Exception) {
             false
         }

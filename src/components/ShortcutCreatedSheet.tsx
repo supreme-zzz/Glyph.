@@ -1,14 +1,20 @@
-import { Check, Home, LayoutGrid, Plus, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, Home, LayoutGrid, Plus, ShieldCheck } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
-import { IconShape, IconStyleConfig, InstalledApp, ThemeAccent } from '../types';
+import {
+  IconShape,
+  IconStyleConfig,
+  InstalledApp,
+  PinOutcomeStatus,
+  ThemeAccent,
+} from '../types';
 import {
   hasNativeIconWidgetScale,
   isNativeBridgeAvailable,
   openNativeAppSettings,
-  pinNativeIconWidget,
-  pinNativeShortcut,
+  pinNativeIconWidgetDetailed,
+  pinNativeShortcutDetailed,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { renderWidgetScaledIconDataUrl } from '../utils/iconExport';
@@ -21,6 +27,8 @@ interface ShortcutCreatedSheetProps {
   imageSrc: string | null;
   exportedDataUrl: string | null;
   pinnedNatively: boolean;
+  pinStatus?: PinOutcomeStatus;
+  pinReason?: string;
   removeWatermark?: boolean;
   styleConfig: IconStyleConfig;
   themeAccent: ThemeAccent;
@@ -42,6 +50,8 @@ export function ShortcutCreatedSheet({
   imageSrc,
   exportedDataUrl,
   pinnedNatively,
+  pinStatus,
+  pinReason,
   removeWatermark = false,
   styleConfig,
   themeAccent,
@@ -54,6 +64,10 @@ export function ShortcutCreatedSheet({
   const { sheetTransition, durationScale, animationStyle, animationSpeed } = useMotionSettings();
 
   const displayName = shortcutName.trim() || selectedApp.name;
+  const resolvedStatus: PinOutcomeStatus =
+    pinStatus ??
+    (pinnedNatively ? 'pinned' : isNativeBridgeAvailable() ? 'rejected' : 'saved_only');
+  const isWarning = resolvedStatus === 'rejected' || resolvedStatus === 'unconfirmed';
 
   useEffect(() => {
     if (!isOpen) return;
@@ -63,6 +77,24 @@ export function ShortcutCreatedSheet({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
+
+  const statusText =
+    resolvedStatus === 'pinned'
+      ? removeWatermark
+        ? 'Pinned watermark-free to launcher'
+        : 'Pinned to Android launcher'
+      : resolvedStatus === 'rejected'
+        ? 'Launcher declined pin'
+        : resolvedStatus === 'unconfirmed'
+          ? 'Sent to launcher — not confirmed'
+          : 'Saved to Recent shortcuts';
+
+  const titleText =
+    resolvedStatus === 'rejected'
+      ? 'Not added to home screen'
+      : resolvedStatus === 'unconfirmed'
+        ? 'Check your home screen'
+        : 'Shortcut ready';
 
   return (
     <AnimatePresence>
@@ -118,30 +150,30 @@ export function ShortcutCreatedSheet({
                 </span>
               </motion.div>
 
-              <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-zinc-400">
-                <Check
-                  className="h-4 w-4"
-                  style={{ color: themeAccent.hex }}
-                  strokeWidth={2.5}
-                />
-                <span>
-                  {pinnedNatively
-                    ? removeWatermark
-                      ? 'Pinned watermark-free to launcher'
-                      : 'Pinned to Android launcher'
-                    : 'Saved to Recent shortcuts'}
-                </span>
+              <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-zinc-300">
+                {isWarning ? (
+                  <AlertCircle className="h-4 w-4 text-amber-400" strokeWidth={2.4} />
+                ) : (
+                  <Check
+                    className="h-4 w-4"
+                    style={{ color: themeAccent.hex }}
+                    strokeWidth={2.5}
+                  />
+                )}
+                <span>{statusText}</span>
               </div>
 
               <h2
                 id="shortcut-created-title"
                 className="text-[22px] font-bold tracking-[-0.02em] text-white"
               >
-                Shortcut ready
+                {titleText}
               </h2>
 
-              <p className="mt-1.5 max-w-[300px] text-[14px] leading-[1.45] text-zinc-400">
-                Custom {styleConfig.shape} icon for {selectedApp.name} is saved and ready.
+              <p className="mt-1.5 max-w-[310px] text-[14px] leading-[1.45] text-zinc-400">
+                {isWarning && pinReason
+                  ? pinReason
+                  : `Custom ${styleConfig.shape} icon for ${selectedApp.name} is saved and ready.`}
               </p>
 
               {isNativeBridgeAvailable() && (
@@ -153,7 +185,7 @@ export function ShortcutCreatedSheet({
                       const iconSrc = exportedDataUrl || imageSrc;
                       if (!iconSrc) return;
                       if (removeWatermark) {
-                        pinNativeShortcut({
+                        pinNativeShortcutDetailed({
                           packageName: selectedApp.packageName,
                           label: displayName,
                           iconBase64: iconSrc,
@@ -167,7 +199,7 @@ export function ShortcutCreatedSheet({
                                 iconSrc,
                                 loadWidgetIconScale()
                               );
-                          pinNativeIconWidget({
+                          pinNativeIconWidgetDetailed({
                             packageName: selectedApp.packageName,
                             label: displayName,
                             iconBase64: scaledSrc,
@@ -175,13 +207,13 @@ export function ShortcutCreatedSheet({
                         })();
                       }
                     }}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c]"
+                    className="flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c]"
                   >
                     <LayoutGrid className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
                     <span>
                       {removeWatermark
-                        ? 'Pin as standard shortcut'
-                        : 'Pin as 1×1 Widget (no watermark)'}
+                        ? 'Try standard shortcut'
+                        : 'Try 1×1 Widget (no watermark)'}
                     </span>
                   </button>
                   <button
@@ -190,7 +222,7 @@ export function ShortcutCreatedSheet({
                       triggerHaptic('light');
                       openNativeAppSettings();
                     }}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#18181c] px-3.5 py-1.5 text-[12px] font-semibold text-zinc-300 transition-colors hover:bg-[#222227]"
+                    className="flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#18181c] px-3.5 py-1.5 text-[12px] font-semibold text-zinc-300 transition-colors hover:bg-[#222227]"
                   >
                     <ShieldCheck className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
                     <span>Allow shortcut permission</span>

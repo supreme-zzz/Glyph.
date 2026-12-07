@@ -1,10 +1,16 @@
 import { Check, Layers, Plus, RefreshCw, Search, Smartphone, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import { INSTALLED_APPS } from '../data/installedApps';
-import { IconShape, InstalledApp, SavedShortcut, ThemeAccent } from '../types';
-import { readNativeAndroidApps } from '../utils/androidBridge';
+import { AppScanProgress, IconShape, InstalledApp, SavedShortcut, ThemeAccent } from '../types';
+import {
+  hasAsyncNativeAppScanner,
+  isIconPickerMode,
+  readNativeAndroidApps,
+  readNativeAppsScanState,
+  startNativeAppsScan,
+} from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
 import { AppGlyph } from './AppGlyph';
@@ -31,6 +37,9 @@ const MINI_RADIUS: Record<IconShape, string> = {
   square: '7px',
 };
 
+const SCAN_RING_RADIUS = 58;
+const SCAN_RING_CIRCUMFERENCE = 2 * Math.PI * SCAN_RING_RADIUS;
+
 export function AppListScreen({
   direction,
   hasScanned,
@@ -49,9 +58,16 @@ export function AppListScreen({
     useMotionSettings();
   const [query, setQuery] = useState('');
   const [isScanning, setIsScanning] = useState(!hasScanned);
+  const [scanForceRefresh, setScanForceRefresh] = useState(false);
   const [scanIndex, setScanIndex] = useState(0);
+  const [scanProgress, setScanProgress] = useState<AppScanProgress | null>(null);
+  const [nativeApps, setNativeApps] = useState<InstalledApp[]>(() => {
+    if (!hasScanned) return [];
+    return readNativeAndroidApps();
+  });
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [customAppInput, setCustomAppInput] = useState('');
+  const pickerMode = isIconPickerMode();
 
   // Batch multi-select state
   const [isBatchMode, setIsBatchMode] = useState(false);
@@ -66,8 +82,6 @@ export function AppListScreen({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isCustomModalOpen]);
 
-  const nativeApps = useMemo(() => readNativeAndroidApps(), []);
-
   const allApps = useMemo(() => {
     const base = nativeApps.length > 0 ? nativeApps : INSTALLED_APPS;
     const seen = new Set(customApps.map((a) => a.name.toLowerCase()));
@@ -75,23 +89,95 @@ export function AppListScreen({
     return [...customApps, ...dedupedBase];
   }, [customApps, nativeApps]);
 
-  const progressBarRef = useRef<HTMLDivElement>(null);
+  const progressCircleRef = useRef<SVGCircleElement>(null);
+  const percentTextRef = useRef<HTMLSpanElement>(null);
+
+  const finishScanWithApps = useCallback(() => {
+    const loaded = readNativeAndroidApps();
+    if (loaded.length > 0) {
+      setNativeApps(loaded);
+    }
+    setIsScanning(false);
+    setScanForceRefresh(false);
+    onScanComplete();
+  }, [onScanComplete]);
 
   useEffect(() => {
     if (!isScanning) return;
 
-    const total = allApps.length;
-    const duration = Math.max(300, Math.round(900 * durationScale));
+    const useNativeAsync = hasAsyncNativeAppScanner();
+    let cancelled = false;
+    let rafId = 0;
+    let pollTimer: number | null = null;
+
+    if (useNativeAsync) {
+      const updateCircle = (ratio: number) => {
+        const clamped = Math.max(0, Math.min(1, ratio));
+        if (progressCircleRef.current) {
+          progressCircleRef.current.style.strokeDashoffset = String(
+            SCAN_RING_CIRCUMFERENCE * (1 - clamped)
+          );
+        }
+        if (percentTextRef.current) {
+          percentTextRef.current.textContent = `${Math.round(clamped * 100)}%`;
+        }
+      };
+
+      const applyState = (state: AppScanProgress | null) => {
+        if (cancelled || !state) return;
+        setScanProgress(state);
+        const ratio =
+          state.total > 0 ? state.scanned / state.total : state.done ? 1 : 0.08;
+        updateCircle(ratio);
+        if (state.done && !state.running) {
+          finishScanWithApps();
+        }
+      };
+
+      const onScanEvent = (evt: Event) => {
+        const custom = evt as CustomEvent<AppScanProgress>;
+        applyState(custom.detail);
+      };
+
+      window.addEventListener('glyph-app-scan', onScanEvent);
+
+      // Wait one paint frame so the circular scanner renders immediately without freeze
+      rafId = requestAnimationFrame(() => {
+        if (cancelled) return;
+        updateCircle(0.04);
+        startNativeAppsScan(scanForceRefresh);
+        applyState(readNativeAppsScanState());
+        pollTimer = window.setInterval(() => {
+          applyState(readNativeAppsScanState());
+        }, 160);
+      });
+
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(rafId);
+        if (pollTimer !== null) window.clearInterval(pollTimer);
+        window.removeEventListener('glyph-app-scan', onScanEvent);
+      };
+    }
+
+    // Smooth circular scan for web / synchronous fallback
+    const total = Math.max(1, allApps.length);
+    const duration = Math.max(360, Math.round(950 * durationScale));
     const start = performance.now();
     let lastStateUpdate = 0;
-    let rafId = 0;
 
     const tick = (now: number) => {
+      if (cancelled) return;
       const progress = Math.min(1, (now - start) / duration);
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${progress})`;
+      if (progressCircleRef.current) {
+        progressCircleRef.current.style.strokeDashoffset = String(
+          SCAN_RING_CIRCUMFERENCE * (1 - progress)
+        );
       }
-      if (now - lastStateUpdate >= 75 || progress >= 1) {
+      if (percentTextRef.current) {
+        percentTextRef.current.textContent = `${Math.round(progress * 100)}%`;
+      }
+      if (now - lastStateUpdate >= 70 || progress >= 1) {
         lastStateUpdate = now;
         const idx = Math.min(total - 1, Math.floor(progress * total));
         setScanIndex(idx);
@@ -100,19 +186,23 @@ export function AppListScreen({
       if (progress < 1) {
         rafId = requestAnimationFrame(tick);
       } else {
-        setIsScanning(false);
-        onScanComplete();
+        finishScanWithApps();
       }
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [isScanning, allApps.length, durationScale, onScanComplete]);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
+  }, [isScanning, scanForceRefresh, allApps.length, durationScale, finishScanWithApps]);
 
   const handleRescan = () => {
     if (isScanning) return;
     triggerHaptic('light');
     setScanIndex(0);
+    setScanProgress(null);
+    setScanForceRefresh(true);
     setIsScanning(true);
   };
 
@@ -157,6 +247,14 @@ export function AppListScreen({
   };
 
   const scanningApp = allApps[scanIndex] || allApps[0];
+  const displayScannedCount =
+    scanProgress && scanProgress.total > 0 ? scanProgress.scanned : scanIndex + 1;
+  const displayTotalCount =
+    scanProgress && scanProgress.total > 0 ? scanProgress.total : allApps.length;
+  const displayCurrentName =
+    scanProgress?.currentName || scanningApp?.name || 'Reading apps…';
+  const displayCurrentPkg =
+    scanProgress?.currentPkg || scanningApp?.packageName || 'Querying installed packages';
 
   const selectedBatchApps = useMemo(
     () => allApps.filter((a) => batchSelectedIds.includes(a.id)),
@@ -174,7 +272,13 @@ export function AppListScreen({
         className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-[480px] md:max-w-[660px] flex-col px-5 pt-2 pb-24"
       >
         <ScreenHeader
-          title={isBatchMode ? 'Select apps' : 'Choose an app'}
+          title={
+            pickerMode
+              ? 'Pick icon for launcher'
+              : isBatchMode
+                ? 'Select apps'
+                : 'Choose an app'
+          }
           onBack={() => {
             if (isBatchMode) {
               setIsBatchMode(false);
@@ -185,27 +289,29 @@ export function AppListScreen({
           }}
           rightAction={
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setIsBatchMode((v) => !v);
-                  setBatchSelectedIds([]);
-                }}
-                style={
-                  isBatchMode
-                    ? { backgroundColor: themeAccent.hex, color: themeAccent.onAccentHex }
-                    : undefined
-                }
-                className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
-                  isBatchMode
-                    ? 'border-transparent'
-                    : 'border-white/[0.1] bg-[#18181b] text-zinc-200 hover:bg-[#222226]'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                <span>{isBatchMode ? 'Done' : 'Batch'}</span>
-              </button>
+              {!pickerMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setIsBatchMode((v) => !v);
+                    setBatchSelectedIds([]);
+                  }}
+                  style={
+                    isBatchMode
+                      ? { backgroundColor: themeAccent.hex, color: themeAccent.onAccentHex }
+                      : undefined
+                  }
+                  className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+                    isBatchMode
+                      ? 'border-transparent'
+                      : 'border-white/[0.1] bg-[#18181b] text-zinc-200 hover:bg-[#222226]'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>{isBatchMode ? 'Done' : 'Batch'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -228,35 +334,61 @@ export function AppListScreen({
             <motion.div
               initial={getElementInitial(animationStyle, 0)}
               animate={getElementAnimate(animationStyle, animationSpeed, 0)}
-              className="w-full max-w-[290px] rounded-[28px] border border-white/[0.09] bg-[#151517] px-6 py-8"
+              className="flex flex-col items-center px-4 py-6"
             >
-              <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.1] bg-[#1f1f23] text-white">
-                <Smartphone className="h-6 w-6" strokeWidth={1.9} />
+              <div className="relative flex h-[152px] w-[152px] items-center justify-center rounded-full bg-[#121215]/95 shadow-[0_24px_64px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.1]">
+                <svg viewBox="0 0 144 144" className="h-full w-full -rotate-90">
+                  <circle
+                    cx="72"
+                    cy="72"
+                    r={SCAN_RING_RADIUS}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.09)"
+                    strokeWidth="7"
+                  />
+                  <circle
+                    ref={progressCircleRef}
+                    cx="72"
+                    cy="72"
+                    r={SCAN_RING_RADIUS}
+                    fill="none"
+                    stroke={themeAccent.hex}
+                    strokeWidth="7"
+                    strokeLinecap="round"
+                    strokeDasharray={SCAN_RING_CIRCUMFERENCE}
+                    strokeDashoffset={SCAN_RING_CIRCUMFERENCE}
+                    style={{ transition: 'stroke-dashoffset 80ms linear' }}
+                  />
+                </svg>
+
+                <div className="absolute flex flex-col items-center justify-center">
+                  <Smartphone
+                    className="mb-1 h-5 w-5 text-zinc-300"
+                    strokeWidth={1.9}
+                  />
+                  <span
+                    ref={percentTextRef}
+                    className="text-[20px] font-extrabold tracking-tight text-white tabular-nums"
+                  >
+                    0%
+                  </span>
+                </div>
               </div>
 
-              <h2 className="text-[18px] font-bold tracking-[-0.015em] text-white">
-                Scanning all apps
+              <h2 className="mt-6 text-[20px] font-extrabold tracking-[-0.02em] text-white">
+                Scanning apps
               </h2>
 
               <p className="mt-1.5 text-[14px] font-medium text-zinc-300 tabular-nums">
-                {scanIndex + 1} / {allApps.length} apps found
+                {displayScannedCount} / {displayTotalCount} apps
               </p>
 
-              <p className="mt-1 truncate text-[12px] text-zinc-500">
-                {scanningApp?.packageName}
+              <p className="mt-1 max-w-[260px] truncate text-[12px] font-medium text-zinc-400">
+                {displayCurrentName}
               </p>
-
-              <div className="mt-5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  ref={progressBarRef}
-                  className="h-full w-full origin-left rounded-full"
-                  style={{
-                    backgroundColor: themeAccent.hex,
-                    transform: 'scaleX(0)',
-                    willChange: 'transform',
-                  }}
-                />
-              </div>
+              <p className="mt-0.5 max-w-[260px] truncate text-[11px] text-zinc-600">
+                {displayCurrentPkg}
+              </p>
             </motion.div>
           </div>
         ) : (

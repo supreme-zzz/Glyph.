@@ -65,6 +65,7 @@ import {
   saveWidgetToLibrary,
 } from './utils/widgetsStorage';
 import { loadRemoveWatermark, saveRemoveWatermark } from './utils/watermarkStorage';
+import { isIconPickerMode } from './utils/androidBridge';
 
 const WALLPAPER_STORAGE_KEY = 'glyph_wallpaper_id_v1';
 const UI_LOOK_PRESET_KEY = 'glyph_ui_look_pure_void_v1';
@@ -112,8 +113,9 @@ const DEFAULT_STYLE: IconStyleConfig = {
 };
 
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
-  const [screen, setScreen] = useState<ScreenMode>('main');
+  const pickerLaunch = useMemo(() => isIconPickerMode(), []);
+  const [showSplash, setShowSplash] = useState(!pickerLaunch);
+  const [screen, setScreen] = useState<ScreenMode>(() => (pickerLaunch ? 'appList' : 'main'));
   const [direction, setDirection] = useState<number>(1);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [othersTab, setOthersTab] = useState<OthersTab>('widgets');
@@ -166,7 +168,7 @@ export default function App() {
   );
 
   const navHistoryRef = useRef<ScreenMode[]>([]);
-  const currentScreenRef = useRef<ScreenMode>('main');
+  const currentScreenRef = useRef<ScreenMode>(pickerLaunch ? 'appList' : 'main');
 
   const commitScreen = useCallback((nextScreen: ScreenMode, nextDir: number) => {
     currentScreenRef.current = nextScreen;
@@ -566,6 +568,9 @@ export default function App() {
                     key="launch-screen"
                     direction={direction}
                     themeAccent={themeAccent}
+                    removeWatermark={removeWatermark}
+                    onToggleRemoveWatermark={handleToggleRemoveWatermark}
+                    onOpenReplace={() => goForward('appList')}
                     onBack={() => {
                       void goBack();
                     }}

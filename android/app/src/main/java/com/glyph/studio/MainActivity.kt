@@ -31,11 +31,21 @@ import java.io.FileOutputStream
 import java.net.URLConnection
 import kotlin.math.max
 
-class MainActivity : AppCompatActivity() {
+open class MainActivity : AppCompatActivity() {
 
     private var webView: WebView? = null
     private lateinit var glyphBridge: GlyphBridge
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    protected open fun isPickerLaunch(): Boolean {
+        val action = intent?.action ?: return false
+        return action == Intent.ACTION_PICK ||
+            action == Intent.ACTION_GET_CONTENT ||
+            action == "com.novalauncher.ACTION_PICK_ICON" ||
+            action == "org.adw.launcher.icons.ACTION_PICK_ICON" ||
+            action == "com.anddoes.launcher.ACTION_PICK_ICON" ||
+            intent?.getBooleanExtra("glyph_icon_picker", false) == true
+    }
 
     private val pickImageLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -302,7 +312,12 @@ class MainActivity : AppCompatActivity() {
 
         webView = wv
         setContentView(wv)
-        wv.loadUrl("https://appassets.androidplatform.net/index.html")
+        val startUrl = if (isPickerLaunch()) {
+            "https://appassets.androidplatform.net/index.html?mode=iconPicker"
+        } else {
+            "https://appassets.androidplatform.net/index.html"
+        }
+        wv.loadUrl(startUrl)
 
         Handler(Looper.getMainLooper()).postDelayed({
             glyphBridge.checkForOtaUpdateAsync(silent = true)

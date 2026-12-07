@@ -19,92 +19,91 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { PointerEvent, useRef } from 'react';
-import { CustomAppOverride, IconFilter, IconShape, InstalledApp } from '../types';
+import { IconShape, InstalledApp } from '../types';
+import { HomeItem } from '../utils/fluixDefaults';
+import { LauncherAccent } from '../utils/launcherThemes';
 
 interface AppIconTileProps {
-  app?: InstalledApp;
-  folderName?: string;
-  folderApps?: InstalledApp[];
-  override?: CustomAppOverride;
-  overridesMap?: Record<string, CustomAppOverride>;
-  sizePx: number;
+  item: HomeItem;
+  resolvedApp?: InstalledApp;
+  appSizePercent: number;
   defaultShape: IconShape;
   monoIcons: boolean;
   glassIcons: boolean;
   showLabel: boolean;
+  accent: LauncherAccent;
+  baseIconPx?: number;
+  isDragging?: boolean;
   onTap: () => void;
-  onLongPress: () => void;
+  onStartDrag: (clientX: number, clientY: number) => void;
+  onLongPressAction: () => void;
 }
 
 const SHAPE_RADIUS: Record<IconShape, string> = {
-  squircle: '16px',
+  squircle: '26%',
   circle: '9999px',
-  square: '8px',
+  square: '16%',
 };
 
-function getFilterCss(filter: IconFilter): string {
-  if (filter === 'bw') return 'grayscale(100%) contrast(1.08)';
-  if (filter === 'contrast') return 'grayscale(100%) contrast(1.35)';
-  if (filter === 'invert') return 'grayscale(100%) invert(1) contrast(1.08)';
-  return 'none';
-}
-
-function FallbackGlyph({ name, packageName }: { name: string; packageName: string }) {
-  const key = `${name} ${packageName}`.toLowerCase();
+function FallbackGlyph({ iconKey, label }: { iconKey: string; label: string }) {
+  const key = `${iconKey} ${label}`.toLowerCase();
   const cls = 'h-[48%] w-[48%] text-white';
-  if (key.includes('phone') || key.includes('dialer')) return <Phone className={cls} strokeWidth={1.75} />;
+  if (key.includes('phone') || key.includes('dialer')) return <Phone className={cls} strokeWidth={1.8} />;
   if (key.includes('message') || key.includes('whatsapp') || key.includes('telegram'))
-    return <MessageCircle className={cls} strokeWidth={1.75} />;
-  if (key.includes('chrome') || key.includes('browser')) return <Compass className={cls} strokeWidth={1.75} />;
-  if (key.includes('camera')) return <Camera className={cls} strokeWidth={1.75} />;
-  if (key.includes('photo')) return <Image className={cls} strokeWidth={1.75} />;
-  if (key.includes('music') || key.includes('spotify')) return <Music className={cls} strokeWidth={1.75} />;
-  if (key.includes('youtube') || key.includes('play')) return <Play className={cls} strokeWidth={1.75} />;
-  if (key.includes('clock')) return <Clock className={cls} strokeWidth={1.75} />;
-  if (key.includes('calendar')) return <Calendar className={cls} strokeWidth={1.75} />;
-  if (key.includes('note') || key.includes('keep')) return <FileText className={cls} strokeWidth={1.75} />;
-  if (key.includes('map')) return <MapPin className={cls} strokeWidth={1.75} />;
-  if (key.includes('file')) return <Folder className={cls} strokeWidth={1.75} />;
-  if (key.includes('setting')) return <Settings className={cls} strokeWidth={1.75} />;
-  if (key.includes('store')) return <ShoppingBag className={cls} strokeWidth={1.75} />;
-  if (key.includes('calc')) return <Calculator className={cls} strokeWidth={1.75} />;
-  if (key.includes('mail') || key.includes('gm')) return <Mail className={cls} strokeWidth={1.75} />;
-  if (key.includes('glyph')) return <Sparkles className={cls} strokeWidth={1.75} />;
-  if (key.includes('bell')) return <Bell className={cls} strokeWidth={1.75} />;
+    return <MessageCircle className={cls} strokeWidth={1.8} />;
+  if (key.includes('chrome') || key.includes('browser') || key.includes('compass'))
+    return <Compass className={cls} strokeWidth={1.8} />;
+  if (key.includes('camera')) return <Camera className={cls} strokeWidth={1.8} />;
+  if (key.includes('photo') || key.includes('image')) return <Image className={cls} strokeWidth={1.8} />;
+  if (key.includes('music') || key.includes('spotify')) return <Music className={cls} strokeWidth={1.8} />;
+  if (key.includes('youtube') || key.includes('play')) return <Play className={cls} strokeWidth={1.8} />;
+  if (key.includes('clock')) return <Clock className={cls} strokeWidth={1.8} />;
+  if (key.includes('calendar')) return <Calendar className={cls} strokeWidth={1.8} />;
+  if (key.includes('note') || key.includes('keep') || key.includes('file-text'))
+    return <FileText className={cls} strokeWidth={1.8} />;
+  if (key.includes('map')) return <MapPin className={cls} strokeWidth={1.8} />;
+  if (key.includes('file') || key.includes('folder')) return <Folder className={cls} strokeWidth={1.8} />;
+  if (key.includes('setting')) return <Settings className={cls} strokeWidth={1.8} />;
+  if (key.includes('store')) return <ShoppingBag className={cls} strokeWidth={1.8} />;
+  if (key.includes('calc')) return <Calculator className={cls} strokeWidth={1.8} />;
+  if (key.includes('mail') || key.includes('gm')) return <Mail className={cls} strokeWidth={1.8} />;
+  if (key.includes('glyph') || key.includes('sparkle'))
+    return <Sparkles className={cls} strokeWidth={1.8} />;
+  if (key.includes('bell')) return <Bell className={cls} strokeWidth={1.8} />;
   return (
-    <span className="text-[16px] font-bold tracking-tight text-white">
-      {name.slice(0, 2).toUpperCase()}
+    <span className="text-[14px] font-bold tracking-tight text-white">
+      {(label || 'AP').slice(0, 2).toUpperCase()}
     </span>
   );
 }
 
+/**
+ * Renders both 1x1 system apps (`type === 'app'`) and 1x1 pinned shortcuts (`type === 'shortcut'`)
+ * at identical grid bounds and visual size, scaled proportionally by `appSizePercent` (85-200%).
+ */
 export function AppIconTile({
-  app,
-  folderName,
-  folderApps,
-  override,
-  overridesMap,
-  sizePx,
+  item,
+  resolvedApp,
+  appSizePercent,
   defaultShape,
   monoIcons,
   glassIcons,
   showLabel,
+  accent,
+  baseIconPx = 44,
+  isDragging = false,
   onTap,
-  onLongPress,
+  onStartDrag,
+  onLongPressAction,
 }: AppIconTileProps) {
   const holdTimer = useRef<number | null>(null);
   const startPos = useRef<{ x: number; y: number } | null>(null);
-  const firedLongPress = useRef(false);
+  const heldRef = useRef(false);
 
-  const shape = override?.shape || defaultShape;
-  const activeFilter: IconFilter = override?.filter || (monoIcons ? 'bw' : 'original');
-  const displayLabel =
-    folderName !== undefined
-      ? folderName
-      : override?.label !== undefined
-      ? override.label
-      : app?.name || '';
-  const iconSrc = override?.iconDataUrl || app?.iconDataUrl;
+  const scaleFactor = appSizePercent / 100;
+  const visualPx = Math.round(baseIconPx * scaleFactor);
+  const iconSrc = item.iconDataUrl || resolvedApp?.iconDataUrl;
+  const tint = item.customTint || accent.hex;
 
   const clearHold = () => {
     if (holdTimer.current !== null) {
@@ -114,27 +113,33 @@ export function AppIconTile({
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    firedLongPress.current = false;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    heldRef.current = false;
     startPos.current = { x: e.clientX, y: e.clientY };
     clearHold();
     holdTimer.current = window.setTimeout(() => {
-      firedLongPress.current = true;
-      onLongPress();
-    }, 450);
+      heldRef.current = true;
+      if (startPos.current) {
+        onStartDrag(startPos.current.x, startPos.current.y);
+      }
+    }, 280);
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    if (!startPos.current) return;
-    const dx = Math.abs(e.clientX - startPos.current.x);
-    const dy = Math.abs(e.clientY - startPos.current.y);
-    if (dx > 8 || dy > 8) clearHold();
+    if (!startPos.current || heldRef.current) return;
+    if (
+      Math.abs(e.clientX - startPos.current.x) > 12 ||
+      Math.abs(e.clientY - startPos.current.y) > 12
+    ) {
+      clearHold();
+      startPos.current = null;
+    }
   };
 
   const handleClick = () => {
     clearHold();
-    if (firedLongPress.current) {
-      firedLongPress.current = false;
+    if (heldRef.current) {
+      heldRef.current = false;
       return;
     }
     onTap();
@@ -145,75 +150,63 @@ export function AppIconTile({
       type="button"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={clearHold}
-      onPointerCancel={clearHold}
+      onPointerUp={() => {
+        clearHold();
+        startPos.current = null;
+      }}
+      onPointerCancel={() => {
+        clearHold();
+        startPos.current = null;
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         clearHold();
-        onLongPress();
+        onLongPressAction();
       }}
       onClick={handleClick}
-      className="group flex w-full cursor-pointer flex-col items-center justify-start gap-1.5 rounded-xl p-1 transition-transform duration-150 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+      className={`group relative flex h-full w-full cursor-pointer select-none flex-col items-center justify-center gap-1 overflow-visible rounded-xl p-0.5 transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+        isDragging ? 'opacity-20' : 'opacity-100'
+      }`}
     >
       <div
         style={{
-          width: `${sizePx}px`,
-          height: `${sizePx}px`,
-          borderRadius: SHAPE_RADIUS[shape],
+          width: `${baseIconPx}px`,
+          height: `${baseIconPx}px`,
+          transform: `scale(${scaleFactor})`,
+          borderRadius: SHAPE_RADIUS[defaultShape],
+          borderColor: glassIcons && item.customTint ? `${tint}66` : undefined,
         }}
-        className={`relative flex items-center justify-center overflow-hidden transition-transform duration-200 group-hover:scale-[1.03] ${
-          glassIcons
-            ? 'border border-white/[0.24] bg-white/[0.06] shadow-[0_12px_28px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl'
+        className={`relative flex shrink-0 items-center justify-center overflow-hidden transition-transform duration-150 group-active:scale-90 ${
+          iconSrc && !glassIcons
+            ? 'bg-transparent'
+            : glassIcons
+            ? 'border border-white/[0.22] bg-white/[0.06] shadow-[0_10px_24px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl'
             : 'border border-white/[0.12] bg-[#111113]'
         }`}
       >
-        {folderApps ? (
-          <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-1 p-1.5">
-            {folderApps.slice(0, 4).map((fa) => {
-              const faOv = overridesMap?.[fa.packageName];
-              const faSrc = faOv?.iconDataUrl || fa.iconDataUrl;
-              const faFilter = faOv?.filter || (monoIcons ? 'bw' : 'original');
-              return (
-                <div
-                  key={fa.packageName}
-                  className="flex items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.14] bg-white/[0.06]"
-                >
-                  {faSrc ? (
-                    <img
-                      src={faSrc}
-                      alt={fa.name}
-                      style={{ filter: getFilterCss(faFilter) }}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-[9px] font-bold text-zinc-200">
-                      {fa.name.slice(0, 1)}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : iconSrc ? (
+        {iconSrc ? (
           <img
             src={iconSrc}
-            alt={displayLabel || app?.name || 'App'}
+            alt={item.label || 'App'}
             draggable={false}
-            style={{ filter: getFilterCss(activeFilter) }}
-            className={
-              glassIcons && !override?.iconDataUrl
-                ? 'h-[74%] w-[74%] rounded-[10px] object-contain'
-                : 'h-full w-full object-cover'
-            }
+            style={{
+              filter: monoIcons ? 'grayscale(100%) contrast(1.12)' : 'none',
+            }}
+            className="h-full w-full object-cover"
           />
-        ) : app ? (
-          <FallbackGlyph name={app.name} packageName={app.packageName} />
-        ) : null}
+        ) : (
+          <FallbackGlyph iconKey={item.iconKey} label={item.label || resolvedApp?.name || ''} />
+        )}
       </div>
 
-      {showLabel && displayLabel && (
-        <span className="max-w-full truncate px-0.5 text-center text-[11px] font-medium tracking-[-0.01em] text-zinc-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-          {displayLabel}
+      {showLabel && item.label && (
+        <span
+          style={{
+            marginTop: `${Math.max(2, Math.round((visualPx - baseIconPx) * 0.42))}px`,
+          }}
+          className="relative z-10 max-w-full truncate px-0.5 text-center text-[10.5px] font-medium leading-tight tracking-[-0.01em] text-zinc-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]"
+        >
+          {item.label}
         </span>
       )}
     </button>

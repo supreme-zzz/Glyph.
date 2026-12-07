@@ -9,6 +9,7 @@ interface GlyphingOverlayProps {
   themeAccent: ThemeAccent;
   iconPreviewSrc?: string | null;
   targetLabel?: string;
+  statusNote?: string | null;
 }
 
 const LOADING_PHRASES = ['Glyphing...', 'Doodling...'];
@@ -20,6 +21,7 @@ export function GlyphingOverlay({
   themeAccent,
   iconPreviewSrc,
   targetLabel,
+  statusNote,
 }: GlyphingOverlayProps) {
   const [phraseIndex, setPhraseIndex] = useState(0);
 
@@ -206,9 +208,9 @@ export function GlyphingOverlay({
                     <p className="text-[22px] font-extrabold tracking-[-0.02em] text-white">
                       {loadingText}
                     </p>
-                    {targetLabel && (
+                    {(statusNote || targetLabel) && (
                       <p className="mt-1 truncate text-[13px] font-medium text-zinc-400">
-                        Crafting {targetLabel}
+                        {statusNote || `Crafting ${targetLabel}`}
                       </p>
                     )}
                   </motion.div>

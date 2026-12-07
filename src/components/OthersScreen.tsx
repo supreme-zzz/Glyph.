@@ -7,14 +7,19 @@ import {
   IconShape,
   IconStyleConfig,
   InstalledApp,
+  PinOutcomeStatus,
   SavedShortcut,
   StylePreset,
   ThemeAccent,
 } from '../types';
 import {
+  completeIconPickerSelection,
   hasNativeIconWidgetScale,
-  pinNativeIconWidget,
-  pinNativeShortcut,
+  isIconPickerMode,
+  isNativeBridgeAvailable,
+  pinNativeIconWidgetDetailed,
+  pinNativeShortcutDetailed,
+  waitForLauncherPinOutcome,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import {
@@ -92,9 +97,12 @@ export function OthersScreen({
   const [isCreatedSheetOpen, setIsCreatedSheetOpen] = useState(false);
   const [exportedDataUrl, setExportedDataUrl] = useState<string | null>(null);
   const [pinnedNatively, setPinnedNatively] = useState(false);
+  const [pinStatus, setPinStatus] = useState<PinOutcomeStatus>('saved_only');
+  const [pinReason, setPinReason] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
   const [glyphPhase, setGlyphPhase] = useState<GlyphingPhase>('idle');
   const mountedRef = useRef(true);
+  const pickerMode = isIconPickerMode();
 
   const [customPresets, setCustomPresets] = useState<StylePreset[]>(() =>
     loadCustomPresets()
@@ -180,34 +188,7 @@ export function OthersScreen({
         sleep(2000),
       ]);
 
-      if (!mountedRef.current) return;
-
-      setGlyphPhase('glyphed');
-      triggerHaptic('success');
-
-      await sleep(1000);
-      if (!mountedRef.current) return;
-
-      setGlyphPhase('idle');
-      await sleep(60);
-      if (!mountedRef.current) return;
-
       const { dataUrl, widgetPayloadIcon } = renderResult;
-      const pinned = removeWatermark
-        ? pinNativeIconWidget({
-            packageName: selectedApp.packageName,
-            label: displayName,
-            iconBase64: widgetPayloadIcon,
-          })
-        : pinNativeShortcut({
-            packageName: selectedApp.packageName,
-            label: displayName,
-            iconBase64: dataUrl,
-            shape: styleConfig.shape,
-          });
-
-      setExportedDataUrl(dataUrl);
-      setPinnedNatively(pinned);
 
       onSaveShortcut({
         id: `${selectedApp.id}-${Date.now()}`,
@@ -218,6 +199,70 @@ export function OthersScreen({
         style: styleConfig,
         createdAt: Date.now(),
       });
+      setExportedDataUrl(dataUrl);
+
+      if (pickerMode) {
+        setGlyphPhase('glyphed');
+        triggerHaptic('success');
+        await sleep(1000);
+        if (!mountedRef.current) return;
+        setGlyphPhase('idle');
+        completeIconPickerSelection(dataUrl);
+        return;
+      }
+
+      if (!isNativeBridgeAvailable()) {
+        setGlyphPhase('glyphed');
+        triggerHaptic('success');
+        await sleep(1000);
+        if (!mountedRef.current) return;
+        setGlyphPhase('idle');
+        setPinnedNatively(false);
+        setPinStatus('saved_only');
+        setPinReason('');
+        setIsCreatedSheetOpen(true);
+        return;
+      }
+
+      // Clear overlay before opening system launcher confirmation dialog
+      setGlyphPhase('idle');
+      await sleep(60);
+      if (!mountedRef.current) return;
+
+      const dispatch = removeWatermark
+        ? pinNativeIconWidgetDetailed({
+            packageName: selectedApp.packageName,
+            label: displayName,
+            iconBase64: widgetPayloadIcon,
+          })
+        : pinNativeShortcutDetailed({
+            packageName: selectedApp.packageName,
+            label: displayName,
+            iconBase64: dataUrl,
+            shape: styleConfig.shape,
+          });
+
+      const outcome = await waitForLauncherPinOutcome({
+        kind: removeWatermark ? 'icon_widget' : 'shortcut',
+        dispatch,
+      });
+
+      if (!mountedRef.current) return;
+
+      if (outcome.status === 'pinned') {
+        setPinnedNatively(true);
+        setPinStatus('pinned');
+        setPinReason('');
+        setGlyphPhase('glyphed');
+        triggerHaptic('success');
+        await sleep(1000);
+        if (!mountedRef.current) return;
+        setGlyphPhase('idle');
+      } else {
+        setPinnedNatively(false);
+        setPinStatus(outcome.status);
+        setPinReason(outcome.reason || '');
+      }
 
       setIsCreatedSheetOpen(true);
     } finally {
@@ -571,7 +616,11 @@ export function OthersScreen({
               }}
               className="flex h-[58px] w-full cursor-pointer items-center justify-center rounded-[24px] px-6 text-[16px] font-bold tracking-[-0.01em] transition-transform duration-150 ease-out active:scale-[0.97] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
-              {isSaving ? 'Preparing icon…' : 'Save to home screen'}
+              {isSaving
+                ? 'Preparing icon…'
+                : pickerMode
+                  ? 'Send icon to launcher'
+                  : 'Save to home screen'}
             </button>
           </div>
         </div>
@@ -590,6 +639,8 @@ export function OthersScreen({
         imageSrc={matchedImageSrc}
         exportedDataUrl={exportedDataUrl}
         pinnedNatively={pinnedNatively}
+        pinStatus={pinStatus}
+        pinReason={pinReason}
         removeWatermark={removeWatermark}
         styleConfig={styleConfig}
         themeAccent={themeAccent}

@@ -1,4 +1,4 @@
-import { Grid2x2, Search, Settings } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, Plus, Search, Settings } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmbientLayer } from './components/AmbientLayer';
@@ -7,16 +7,17 @@ import { AppDrawer } from './components/AppDrawer';
 import { AppIconTile } from './components/AppIconTile';
 import { DesktopMenuSheet } from './components/DesktopMenuSheet';
 import { DesktopWidgetCard } from './components/DesktopWidgetCard';
-import { FolderModal } from './components/FolderModal';
 import { LauncherSettingsSheet } from './components/LauncherSettingsSheet';
+import { StealthVaultSheet } from './components/StealthVaultSheet';
+import { InstalledApp, WidgetKind } from './types';
 import {
-  CustomAppOverride,
-  DesktopItem,
-  InstalledApp,
-  LauncherSettings,
-  LauncherState,
-  WidgetKind,
-} from './types';
+  FluixPrefs,
+  HomeItem,
+  canPlaceOnGrid,
+  findNextAvailableSlot,
+  loadFluixPrefs,
+  saveFluixPrefs,
+} from './utils/fluixDefaults';
 import {
   expandSystemNotifications,
   isNativeLauncher,
@@ -26,36 +27,49 @@ import {
   openDefaultHomeChooser,
   uninstallAppPackage,
 } from './utils/launcherBridge';
-import { loadLauncherState, saveLauncherState } from './utils/storage';
+import { getLauncherAccent } from './utils/launcherThemes';
 
-interface ActionTarget {
-  app: InstalledApp;
-  source: 'desktop' | 'dock' | 'drawer';
-  pageIndex?: number;
-  itemId?: string;
+interface DragState {
+  item: HomeItem;
+  fromSource: 'desktop' | 'dock' | 'drawer';
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  hasMoved: boolean;
+}
+
+interface HoverTarget {
+  zone: 'desktop' | 'dock';
+  row: number;
+  col: number;
+  dockIndex: number;
+  valid: boolean;
 }
 
 export default function App() {
   const [apps, setApps] = useState<InstalledApp[]>(() => loadInstalledApps());
-  const [state, setState] = useState<LauncherState>(() => loadLauncherState(apps));
+  const [prefs, setPrefs] = useState<FluixPrefs>(() => loadFluixPrefs(apps));
   const [pageIdx, setPageIdx] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerFocusSearch, setDrawerFocusSearch] = useState(false);
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'home' | 'look' | 'gestures' | 'system'>('home');
-  const [openFolderId, setOpenFolderId] = useState<string | null>(null);
-  const [actionTarget, setActionTarget] = useState<ActionTarget | null>(null);
-  const [zenMode, setZenMode] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'home' | 'look' | 'system'>('home');
+  const [actionItem, setActionItem] = useState<HomeItem | null>(null);
+  const [stealthOpen, setStealthOpen] = useState(false);
+  const [stealthUnlocked, setStealthUnlocked] = useState(false);
   const [launchToast, setLaunchToast] = useState<string | null>(null);
 
-  const gestureStart = useRef<{ x: number; y: number; time: number } | null>(null);
-  const desktopHoldTimer = useRef<number | null>(null);
-  const lastEmptyTap = useRef<number>(0);
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [hoverTarget, setHoverTarget] = useState<HoverTarget | null>(null);
 
-  useEffect(() => {
-    saveLauncherState(state);
-  }, [state]);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const gestureStart = useRef<{ x: number; y: number } | null>(null);
+  const desktopHoldTimer = useRef<number | null>(null);
+
+  const accent = useMemo(() => getLauncherAccent(prefs.accentId), [prefs.accentId]);
 
   const appsByPkg = useMemo(() => {
     const map: Record<string, InstalledApp> = {};
@@ -63,173 +77,239 @@ export default function App() {
     return map;
   }, [apps]);
 
+  const updatePrefs = useCallback((patch: Partial<FluixPrefs>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveFluixPrefs(next);
+      return next;
+    });
+  }, []);
+
   const refreshApps = useCallback(() => {
     const latest = loadInstalledApps();
     if (latest.length > 0) setApps(latest);
   }, []);
 
+  // Listen to native lifecycle & incoming ACTION_PIN_SHORTCUT broadcasts
   useEffect(() => {
     const onHome = () => {
       setDrawerOpen(false);
       setDesktopMenuOpen(false);
       setSettingsOpen(false);
-      setOpenFolderId(null);
-      setActionTarget(null);
-      setZenMode(false);
+      setActionItem(null);
+      setStealthOpen(false);
       setPageIdx(0);
     };
     const onBack = () => {
-      if (actionTarget) setActionTarget(null);
+      if (actionItem) setActionItem(null);
       else if (settingsOpen) setSettingsOpen(false);
+      else if (stealthOpen) setStealthOpen(false);
       else if (desktopMenuOpen) setDesktopMenuOpen(false);
-      else if (openFolderId) setOpenFolderId(null);
       else if (drawerOpen) setDrawerOpen(false);
-      else if (zenMode) setZenMode(false);
       else if (pageIdx !== 0) setPageIdx(0);
+    };
+    const onShortcutPinned = (e: Event) => {
+      const ce = e as CustomEvent<Partial<HomeItem>>;
+      if (ce.detail) {
+        setPrefs(() => loadFluixPrefs(apps));
+        setLaunchToast(`Pinned ${ce.detail.label || 'Shortcut'}`);
+        window.setTimeout(() => setLaunchToast(null), 1800);
+      }
     };
     window.addEventListener('launcher:home', onHome);
     window.addEventListener('launcher:back', onBack);
     window.addEventListener('launcher:resume', refreshApps);
+    window.addEventListener('launcher:pin-shortcut', onShortcutPinned);
     return () => {
       window.removeEventListener('launcher:home', onHome);
       window.removeEventListener('launcher:back', onBack);
       window.removeEventListener('launcher:resume', refreshApps);
+      window.removeEventListener('launcher:pin-shortcut', onShortcutPinned);
     };
-  }, [actionTarget, settingsOpen, desktopMenuOpen, openFolderId, drawerOpen, zenMode, pageIdx, refreshApps]);
+  }, [actionItem, apps, desktopMenuOpen, drawerOpen, pageIdx, refreshApps, settingsOpen, stealthOpen]);
 
-  const safePageIdx = Math.min(pageIdx, Math.max(0, state.pages.length - 1));
-  const currentPage = state.pages[safePageIdx];
-  const totalSlots = state.settings.gridCols * state.settings.gridRows;
-
-  const findNextFreeSlot = useCallback(
-    (items: DesktopItem[], span = 1): number => {
-      const occupied = new Set<number>();
-      for (const item of items) {
-        if (item.kind === 'widget') {
-          for (let i = 0; i < state.settings.gridCols * 2; i++) {
-            occupied.add(item.slot + i);
-          }
-        } else {
-          occupied.add(item.slot);
-        }
-      }
-      for (let s = 0; s <= totalSlots - span; s++) {
-        let free = true;
-        for (let k = 0; k < span; k++) {
-          if (occupied.has(s + k)) {
-            free = false;
-            break;
-          }
-        }
-        if (free) return s;
-      }
-      return items.length;
-    },
-    [state.settings.gridCols, totalSlots]
+  const desktopItems = useMemo(
+    () => prefs.homeItems.filter((i) => !i.isDock && i.page === pageIdx),
+    [prefs.homeItems, pageIdx]
   );
 
-  const handleLaunchApp = useCallback((app: InstalledApp) => {
-    const launched = launchAppPackage(app.packageName);
-    if (!launched && !isNativeLauncher()) {
-      setLaunchToast(`Launch ${app.name}`);
-      window.setTimeout(() => setLaunchToast(null), 1400);
+  const dockItems = useMemo(
+    () => prefs.homeItems.filter((i) => i.isDock).sort((a, b) => a.col - b.col),
+    [prefs.homeItems]
+  );
+
+  const totalPages = useMemo(
+    () => Math.max(1, ...prefs.homeItems.filter((i) => !i.isDock).map((i) => i.page + 1)),
+    [prefs.homeItems]
+  );
+
+  const computeHoverTarget = useCallback(
+    (clientX: number, clientY: number, drag: DragState): HoverTarget | null => {
+      const dockEl = dockRef.current;
+      if (prefs.dockEnabled && dockEl && drag.item.colSpan === 1 && drag.item.rowSpan === 1) {
+        const dRect = dockEl.getBoundingClientRect();
+        if (
+          clientX >= dRect.left - 12 &&
+          clientX <= dRect.right + 12 &&
+          clientY >= dRect.top - 16 &&
+          clientY <= dRect.bottom + 20
+        ) {
+          const count = dockItems.length;
+          const relX = Math.max(0, Math.min(1, (clientX - dRect.left) / Math.max(1, dRect.width)));
+          const dockIndex = Math.min(count, Math.max(0, Math.round(relX * count)));
+          return {
+            zone: 'dock',
+            row: 0,
+            col: dockIndex,
+            dockIndex,
+            valid: dockItems.length < 6 || drag.fromSource === 'dock',
+          };
+        }
+      }
+
+      const gridEl = gridRef.current;
+      if (gridEl) {
+        const gRect = gridEl.getBoundingClientRect();
+        if (
+          clientX >= gRect.left &&
+          clientX <= gRect.right &&
+          clientY >= gRect.top &&
+          clientY <= gRect.bottom
+        ) {
+          const cellW = gRect.width / prefs.homeCols;
+          const cellH = gRect.height / prefs.homeRows;
+          const rawCol = Math.floor((clientX - gRect.left) / cellW);
+          const rawRow = Math.floor((clientY - gRect.top) / cellH);
+          const targetCol = Math.max(0, Math.min(prefs.homeCols - drag.item.colSpan, rawCol));
+          const targetRow = Math.max(0, Math.min(prefs.homeRows - drag.item.rowSpan, rawRow));
+          const valid = canPlaceOnGrid(
+            prefs.homeItems,
+            pageIdx,
+            targetRow,
+            targetCol,
+            drag.item.colSpan,
+            drag.item.rowSpan,
+            prefs.homeCols,
+            prefs.homeRows,
+            drag.item.id
+          );
+          return { zone: 'desktop', row: targetRow, col: targetCol, dockIndex: 0, valid };
+        }
+      }
+      return null;
+    },
+    [dockItems.length, pageIdx, prefs.dockEnabled, prefs.homeCols, prefs.homeItems, prefs.homeRows]
+  );
+
+  useEffect(() => {
+    if (!dragState) return;
+
+    const onMove = (e: globalThis.PointerEvent) => {
+      const dx = Math.abs(e.clientX - dragState.startX);
+      const dy = Math.abs(e.clientY - dragState.startY);
+      const moved = dragState.hasMoved || dx > 8 || dy > 8;
+      const next: DragState = {
+        ...dragState,
+        currentX: e.clientX,
+        currentY: e.clientY,
+        hasMoved: moved,
+      };
+      setDragState(next);
+      if (moved) {
+        setHoverTarget(computeHoverTarget(e.clientX, e.clientY, next));
+      }
+    };
+
+    const onUp = () => {
+      if (!dragState.hasMoved && dragState.fromSource !== 'drawer') {
+        setActionItem(dragState.item);
+        setDragState(null);
+        setHoverTarget(null);
+        return;
+      }
+
+      if (hoverTarget && hoverTarget.valid) {
+        setPrefs((prev) => {
+          const filtered = prev.homeItems.filter((i) => i.id !== dragState.item.id);
+          if (hoverTarget.zone === 'dock') {
+            const currentDock = filtered.filter((i) => i.isDock).sort((a, b) => a.col - b.col);
+            const dropped: HomeItem = {
+              ...dragState.item,
+              id:
+                dragState.fromSource === 'drawer'
+                  ? `dock-${dragState.item.packageName}-${Date.now()}`
+                  : dragState.item.id,
+              isDock: true,
+              row: 0,
+              colSpan: 1,
+              rowSpan: 1,
+            };
+            currentDock.splice(Math.min(currentDock.length, hoverTarget.dockIndex), 0, dropped);
+            const nextDock = currentDock.map((d, i) => ({ ...d, col: i }));
+            const next = {
+              ...prev,
+              homeItems: [...filtered.filter((i) => !i.isDock), ...nextDock],
+            };
+            saveFluixPrefs(next);
+            return next;
+          }
+
+          const placed: HomeItem = {
+            ...dragState.item,
+            id:
+              dragState.fromSource === 'drawer'
+                ? `home-${dragState.item.packageName}-${Date.now()}`
+                : dragState.item.id,
+            isDock: false,
+            page: pageIdx,
+            row: hoverTarget.row,
+            col: hoverTarget.col,
+          };
+          const next = { ...prev, homeItems: [...filtered, placed] };
+          saveFluixPrefs(next);
+          return next;
+        });
+      }
+
+      setDragState(null);
+      setHoverTarget(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [computeHoverTarget, dragState, hoverTarget, pageIdx]);
+
+  const handleLaunch = useCallback((pkg: string, label: string) => {
+    const ok = launchAppPackage(pkg);
+    if (!ok && !isNativeLauncher()) {
+      setLaunchToast(`Launch ${label}`);
+      window.setTimeout(() => setLaunchToast(null), 1500);
     }
   }, []);
 
-  const handleUpdateSettings = useCallback((patch: Partial<LauncherSettings>) => {
-    setState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
+  const handleTogglePrivate = useCallback((packageName: string) => {
+    setPrefs((prev) => {
+      const exists = prev.privatePackages.includes(packageName);
+      const nextPrivate = exists
+        ? prev.privatePackages.filter((p) => p !== packageName)
+        : [...prev.privatePackages, packageName];
+      const next: FluixPrefs = {
+        ...prev,
+        privatePackages: nextPrivate,
+        homeItems: exists
+          ? prev.homeItems
+          : prev.homeItems.filter((i) => i.packageName !== packageName),
+      };
+      saveFluixPrefs(next);
+      return next;
+    });
   }, []);
-
-  const handleAddAppToHome = useCallback(
-    (app: InstalledApp) => {
-      setState((prev) => {
-        const pages = [...prev.pages];
-        const target = pages[safePageIdx];
-        const nextSlot = findNextFreeSlot(target.items, 1);
-        pages[safePageIdx] = {
-          ...target,
-          items: [
-            ...target.items,
-            {
-              id: `app-${app.packageName}-${Date.now()}`,
-              kind: 'app',
-              packageName: app.packageName,
-              slot: nextSlot,
-            },
-          ],
-        };
-        return { ...prev, pages };
-      });
-    },
-    [safePageIdx, findNextFreeSlot]
-  );
-
-  const handleAddWidget = useCallback(
-    (kind: WidgetKind) => {
-      setState((prev) => {
-        const pages = [...prev.pages];
-        const target = pages[safePageIdx];
-        const nextSlot = findNextFreeSlot(target.items, prev.settings.gridCols);
-        pages[safePageIdx] = {
-          ...target,
-          items: [
-            ...target.items,
-            {
-              id: `w-${kind}-${Date.now()}`,
-              kind: 'widget',
-              widgetKind: kind,
-              slot: nextSlot,
-              noteText: kind === 'note' ? 'Pure focus.' : undefined,
-            },
-          ],
-        };
-        return { ...prev, pages };
-      });
-    },
-    [safePageIdx, findNextFreeSlot]
-  );
-
-  const handleAddToFolder = useCallback(
-    (packageName: string) => {
-      setState((prev) => {
-        const pages = [...prev.pages];
-        const target = pages[safePageIdx];
-        const existingFolder = target.items.find((i) => i.kind === 'folder');
-        if (existingFolder && existingFolder.kind === 'folder') {
-          if (existingFolder.packageNames.includes(packageName)) return prev;
-          pages[safePageIdx] = {
-            ...target,
-            items: target.items.map((item) =>
-              item.id === existingFolder.id && item.kind === 'folder'
-                ? { ...item, packageNames: [...item.packageNames, packageName] }
-                : item
-            ),
-          };
-          return { ...prev, pages };
-        }
-
-        const slot = findNextFreeSlot(target.items, 1);
-        pages[safePageIdx] = {
-          ...target,
-          items: [
-            ...target.items,
-            {
-              id: `folder-${Date.now()}`,
-              kind: 'folder',
-              name: 'Folder',
-              packageNames: [packageName],
-              slot,
-            },
-          ],
-        };
-        return { ...prev, pages };
-      });
-    },
-    [safePageIdx, findNextFreeSlot]
-  );
 
   const clearDesktopHold = () => {
     if (desktopHoldTimer.current !== null) {
@@ -240,493 +320,468 @@ export default function App() {
 
   const handleDesktopPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
-    gestureStart.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+    gestureStart.current = { x: e.clientX, y: e.clientY };
     clearDesktopHold();
     desktopHoldTimer.current = window.setTimeout(() => {
       setDesktopMenuOpen(true);
-    }, 480);
-  };
-
-  const handleDesktopPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!gestureStart.current) return;
-    const dx = Math.abs(e.clientX - gestureStart.current.x);
-    const dy = Math.abs(e.clientY - gestureStart.current.y);
-    if (dx > 10 || dy > 10) clearDesktopHold();
+    }, 450);
   };
 
   const handleDesktopPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     clearDesktopHold();
-    const start = gestureStart.current;
+    if (!gestureStart.current) return;
+    const dx = e.clientX - gestureStart.current.x;
+    const dy = e.clientY - gestureStart.current.y;
     gestureStart.current = null;
-    if (!start) return;
 
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
-
-    if (absY > 56 && absY > absX) {
-      if (dy < 0) {
-        setDrawerFocusSearch(state.settings.swipeUpAction === 'search');
-        setDrawerOpen(true);
-      } else {
-        if (state.settings.swipeDownAction === 'notifications') {
-          const ok = expandSystemNotifications();
-          if (!ok) {
-            setDrawerFocusSearch(true);
-            setDrawerOpen(true);
-          }
-        } else {
-          setDrawerFocusSearch(true);
-          setDrawerOpen(true);
-        }
-      }
-      return;
-    }
-
-    if (absX > 52 && absX > absY) {
-      if (dx < 0 && safePageIdx < state.pages.length - 1) {
-        setPageIdx((p) => p + 1);
-      } else if (dx > 0 && safePageIdx > 0) {
-        setPageIdx((p) => p - 1);
-      }
-      return;
-    }
-
-    if (absX < 8 && absY < 8 && e.target === e.currentTarget) {
-      const now = Date.now();
-      if (now - lastEmptyTap.current < 280) {
-        lastEmptyTap.current = 0;
-        if (state.settings.doubleTapAction === 'search') {
-          setDrawerFocusSearch(true);
-          setDrawerOpen(true);
-        } else if (state.settings.doubleTapAction === 'zen') {
-          setZenMode((z) => !z);
-        }
-      } else {
-        lastEmptyTap.current = now;
+    if (dy < -65 && Math.abs(dx) < 80) {
+      setDrawerFocusSearch(false);
+      setDrawerOpen(true);
+    } else if (dy > 75 && Math.abs(dx) < 80) {
+      if (!expandSystemNotifications()) {
+        setStealthOpen(true);
       }
     }
   };
 
-  const openFolderItem = useMemo(() => {
-    if (!openFolderId) return null;
-    for (const p of state.pages) {
-      const found = p.items.find((i) => i.id === openFolderId && i.kind === 'folder');
-      if (found && found.kind === 'folder') return found;
-    }
-    return null;
-  }, [openFolderId, state.pages]);
-
-  const dockApps = state.dock
-    .slice(0, state.settings.dockCount)
-    .map((pkg) => appsByPkg[pkg])
-    .filter((a): a is InstalledApp => Boolean(a));
-
-  const widgets = currentPage.items.filter(
-    (i): i is Extract<DesktopItem, { kind: 'widget' }> => i.kind === 'widget'
-  );
-  const desktopTiles = currentPage.items.filter((i) => i.kind !== 'widget');
-
   return (
     <MotionConfig reducedMotion="user">
-      <div
-        onContextMenu={(e) => {
-          if (e.target === e.currentTarget) {
-            e.preventDefault();
-            setDesktopMenuOpen(true);
-          }
-        }}
-        className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-black text-white"
-      >
-        <AmbientLayer settings={state.settings} />
+      <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-black text-white select-none">
+        <AmbientLayer prefs={prefs} />
 
-        {/* Desktop Canvas */}
-        <div
-          onPointerDown={handleDesktopPointerDown}
-          onPointerMove={handleDesktopPointerMove}
-          onPointerUp={handleDesktopPointerUp}
-          onPointerCancel={clearDesktopHold}
-          className="relative z-10 mx-auto flex w-full max-w-[540px] flex-1 flex-col justify-between px-4 pt-6 pb-4"
-        >
-          {/* Nova-style Search Pill Bar */}
-          {!zenMode && state.settings.showSearchBar && (
-            <div className="mb-3 flex items-center gap-2">
+        <div className="relative z-10 mx-auto flex h-full w-full max-w-[460px] flex-col px-3.5 pt-3 pb-4">
+          {prefs.showSearchBar && (
+            <div className="mb-2 flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setDrawerFocusSearch(true);
                   setDrawerOpen(true);
                 }}
-                className="flex h-11 flex-1 cursor-pointer items-center gap-2.5 rounded-full border border-white/[0.18] bg-white/[0.05] px-4 text-left text-[13px] font-medium text-zinc-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl transition-colors hover:border-white/[0.28] hover:text-zinc-200"
+                className="flex h-11 flex-1 cursor-pointer items-center justify-between rounded-[18px] border border-white/[0.16] bg-white/[0.045] px-3.5 text-left backdrop-blur-xl"
               >
-                <Search className="h-4 w-4 text-zinc-300" />
-                <span>Search apps...</span>
+                <div className="flex items-center gap-2.5 text-zinc-400">
+                  <Search className="h-4 w-4" style={{ color: accent.hex }} />
+                  <span className="text-[13px] font-medium">Search apps…</span>
+                </div>
+                <span className="font-mono text-[10px] font-semibold text-zinc-500">A–Z</span>
               </button>
+
               <button
                 type="button"
-                aria-label="Launcher settings"
+                aria-label="Open Stealth Vault"
+                onClick={() => setStealthOpen(true)}
+                className="flex h-11 cursor-pointer items-center gap-1.5 rounded-[16px] border border-white/[0.14] bg-white/[0.05] px-3 text-[12px] font-semibold text-white backdrop-blur-xl"
+              >
+                <Lock className="h-3.5 w-3.5" style={{ color: accent.hex }} />
+                <span>Stealth</span>
+              </button>
+
+              <button
+                type="button"
+                aria-label="Launcher Settings"
                 onClick={() => {
                   setSettingsTab('home');
                   setSettingsOpen(true);
                 }}
-                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-white/[0.18] bg-white/[0.05] text-zinc-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl hover:text-white"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[16px] border border-white/[0.14] bg-white/[0.05] text-white backdrop-blur-xl"
               >
-                <Settings className="h-4 w-4" />
+                <Settings className="h-4 w-4" style={{ color: accent.hex }} />
               </button>
             </div>
           )}
 
-          {/* Active Page Widgets & App Grid */}
-          {!zenMode ? (
-            <motion.div
-              key={currentPage.id}
-              initial={
-                state.settings.motionStyle === 'minimal'
-                  ? false
-                  : { opacity: 0.75, scale: state.settings.motionStyle === 'zoom' ? 0.96 : 1, x: 14 }
-              }
-              animate={{ opacity: 1, scale: 1, x: 0 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-              className="flex flex-1 flex-col gap-3 overflow-hidden"
-            >
-              {widgets.length > 0 && (
-                <div className="space-y-2.5">
-                  {widgets.map((w) => (
+          {/* Home Grid */}
+          <div
+            ref={gridRef}
+            onPointerDown={handleDesktopPointerDown}
+            onPointerMove={() => clearDesktopHold()}
+            onPointerUp={handleDesktopPointerUp}
+            style={{
+              gridTemplateColumns: `repeat(${prefs.homeCols}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${prefs.homeRows}, minmax(0, 1fr))`,
+            }}
+            className="relative grid min-h-0 flex-1 gap-1.5 overflow-visible"
+          >
+            {dragState?.hasMoved && hoverTarget?.zone === 'desktop' && (
+              <div
+                style={{
+                  gridColumn: `${hoverTarget.col + 1} / span ${dragState.item.colSpan}`,
+                  gridRow: `${hoverTarget.row + 1} / span ${dragState.item.rowSpan}`,
+                  borderColor: hoverTarget.valid ? accent.hex : '#f43f5e',
+                  backgroundColor: hoverTarget.valid ? `${accent.hex}22` : 'rgba(244,63,94,0.16)',
+                }}
+                className="pointer-events-none z-20 rounded-[18px] border-2 border-dashed"
+              />
+            )}
+
+            {desktopItems.map((item) => {
+              const app = appsByPkg[item.packageName];
+              const isDragged = dragState?.item.id === item.id;
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    gridColumn: `${item.col + 1} / span ${item.colSpan}`,
+                    gridRow: `${item.row + 1} / span ${item.rowSpan}`,
+                  }}
+                  className="relative flex min-h-0 min-w-0 items-center justify-center overflow-visible"
+                >
+                  {item.type === 'widget' ? (
                     <DesktopWidgetCard
-                      key={w.id}
-                      kind={w.widgetKind}
-                      noteText={w.noteText}
-                      onUpdateNote={(nextText) =>
-                        setState((prev) => ({
-                          ...prev,
-                          pages: prev.pages.map((p, idx) =>
-                            idx === safePageIdx
-                              ? {
-                                  ...p,
-                                  items: p.items.map((it) =>
-                                    it.id === w.id && it.kind === 'widget'
-                                      ? { ...it, noteText: nextText }
-                                      : it
-                                  ),
-                                }
-                              : p
+                      kind={(item.widgetKind || 'clock') as WidgetKind}
+                      accent={accent}
+                      noteText={item.noteText}
+                      isDragging={isDragged}
+                      onStartDrag={(cx, cy) =>
+                        setDragState({
+                          item,
+                          fromSource: 'desktop',
+                          startX: cx,
+                          startY: cy,
+                          currentX: cx,
+                          currentY: cy,
+                          hasMoved: false,
+                        })
+                      }
+                      onUpdateNote={(txt) =>
+                        updatePrefs({
+                          homeItems: prefs.homeItems.map((i) =>
+                            i.id === item.id ? { ...i, noteText: txt } : i
                           ),
-                        }))
+                        })
                       }
                       onRemove={() =>
-                        setState((prev) => ({
-                          ...prev,
-                          pages: prev.pages.map((p, idx) =>
-                            idx === safePageIdx
-                              ? { ...p, items: p.items.filter((it) => it.id !== w.id) }
-                              : p
-                          ),
-                        }))
+                        updatePrefs({
+                          homeItems: prefs.homeItems.filter((i) => i.id !== item.id),
+                        })
                       }
                     />
-                  ))}
+                  ) : (
+                    <AppIconTile
+                      item={item}
+                      resolvedApp={app}
+                      appSizePercent={prefs.appSizePercent}
+                      defaultShape={prefs.iconShape}
+                      monoIcons={prefs.monoIcons}
+                      glassIcons={prefs.glassIcons}
+                      showLabel={prefs.showDesktopLabels}
+                      accent={accent}
+                      isDragging={isDragged}
+                      onTap={() => handleLaunch(item.packageName, item.label)}
+                      onStartDrag={(cx, cy) =>
+                        setDragState({
+                          item,
+                          fromSource: 'desktop',
+                          startX: cx,
+                          startY: cy,
+                          currentX: cx,
+                          currentY: cy,
+                          hasMoved: false,
+                        })
+                      }
+                      onLongPressAction={() => setActionItem(item)}
+                    />
+                  )}
                 </div>
-              )}
+              );
+            })}
+          </div>
 
-              <div
-                style={{
-                  gridTemplateColumns: `repeat(${state.settings.gridCols}, minmax(0, 1fr))`,
-                }}
-                className="grid content-start gap-y-3 gap-x-2 pt-1"
-              >
-                {desktopTiles.map((item) => {
-                  if (item.kind === 'folder') {
-                    const fApps = item.packageNames
-                      .map((pkg) => appsByPkg[pkg])
-                      .filter((a): a is InstalledApp => Boolean(a));
-                    return (
-                      <AppIconTile
-                        key={item.id}
-                        folderName={item.name}
-                        folderApps={fApps}
-                        overridesMap={state.overrides}
-                        sizePx={state.settings.iconSize}
-                        defaultShape={state.settings.iconShape}
-                        monoIcons={state.settings.monoIcons}
-                        glassIcons={state.settings.glassIcons}
-                        showLabel={state.settings.showDesktopLabels}
-                        onTap={() => setOpenFolderId(item.id)}
-                        onLongPress={() => setOpenFolderId(item.id)}
-                      />
-                    );
-                  }
-                  if (item.kind === 'app') {
-                    const app = appsByPkg[item.packageName];
-                    if (!app) return null;
-                    return (
-                      <AppIconTile
-                        key={item.id}
-                        app={app}
-                        override={state.overrides[app.packageName]}
-                        sizePx={state.settings.iconSize}
-                        defaultShape={state.settings.iconShape}
-                        monoIcons={state.settings.monoIcons}
-                        glassIcons={state.settings.glassIcons}
-                        showLabel={state.settings.showDesktopLabels}
-                        onTap={() => handleLaunchApp(app)}
-                        onLongPress={() =>
-                          setActionTarget({
-                            app,
-                            source: 'desktop',
-                            pageIndex: safePageIdx,
-                            itemId: item.id,
-                          })
-                        }
-                      />
-                    );
-                  }
-                  return null;
-                })}
-              </div>
-            </motion.div>
-          ) : (
-            <div className="flex flex-1 items-center justify-center">
+          {/* Page bar */}
+          <div className="mt-1.5 flex shrink-0 items-center justify-between px-2">
+            <button
+              type="button"
+              disabled={pageIdx === 0}
+              onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
+              className="flex h-8 w-8 cursor-pointer items-center justify-center text-zinc-400 disabled:opacity-25"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+
+            <div className="flex items-center gap-2">
+              {Array.from({ length: totalPages }).map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setPageIdx(idx)}
+                  style={{
+                    backgroundColor: idx === pageIdx ? accent.hex : 'rgba(255,255,255,0.28)',
+                  }}
+                  className={`h-1.5 cursor-pointer rounded-full ${
+                    idx === pageIdx ? 'w-5' : 'w-1.5'
+                  }`}
+                />
+              ))}
               <button
                 type="button"
-                onClick={() => setZenMode(false)}
-                className="cursor-pointer rounded-full border border-white/[0.14] bg-white/[0.04] px-4 py-1.5 text-[12px] text-zinc-400"
+                onClick={() => {
+                  setDrawerFocusSearch(false);
+                  setDrawerOpen(true);
+                }}
+                className="ml-1 flex h-7 cursor-pointer items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 text-[10.5px] font-semibold text-zinc-300"
               >
-                Double-tap or tap to exit Zen
+                <Plus className="h-3 w-3" />
+                <span>Apps</span>
               </button>
             </div>
-          )}
 
-          {/* Page Indicator + Swipe-up Drawer Cue + Persistent Nova Dock */}
-          {!zenMode && (
-            <div className="mt-2 space-y-2.5">
-              <div className="flex items-center justify-center gap-2">
-                {state.pages.map((p, idx) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-label={`Page ${idx + 1}`}
-                    onClick={() => setPageIdx(idx)}
-                    className={`h-1.5 cursor-pointer rounded-full transition-all ${
-                      idx === safePageIdx ? 'w-5 bg-white' : 'w-1.5 bg-white/30'
-                    }`}
-                  />
-                ))}
-                <button
-                  type="button"
-                  aria-label="Open app drawer"
-                  onClick={() => {
-                    setDrawerFocusSearch(false);
-                    setDrawerOpen(true);
-                  }}
-                  className="ml-2 flex cursor-pointer items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white"
-                >
-                  <Grid2x2 className="h-3 w-3" />
-                  <span>Apps</span>
-                </button>
-              </div>
+            <button
+              type="button"
+              onClick={() => setPageIdx((p) => p + 1)}
+              className="flex h-8 w-8 cursor-pointer items-center justify-center text-zinc-400"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
 
+          {/* Symmetrical Invisible-Capable Dock */}
+          {prefs.dockEnabled && (
+            <div className="mt-1.5 shrink-0 px-1">
               <div
-                style={{
-                  gridTemplateColumns: `repeat(${Math.max(1, dockApps.length)}, minmax(0, 1fr))`,
-                }}
-                className={`grid items-center gap-2 px-2 py-2 ${
-                  state.settings.dockGlass
-                    ? 'rounded-[26px] border border-white/[0.18] bg-white/[0.05] shadow-[0_18px_44px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl'
-                    : ''
-                }`}
+                ref={dockRef}
+                className={`relative mx-auto flex min-h-[72px] w-full items-center justify-center gap-2 px-3 py-2 transition-all duration-200 ${
+                  prefs.invisibleDock
+                    ? 'border-0 bg-transparent shadow-none'
+                    : 'rounded-[26px] border border-white/[0.16] bg-white/[0.05] shadow-[0_18px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-2xl'
+                } ${dragState?.hasMoved && hoverTarget?.zone === 'dock' ? 'ring-2 ring-white/40' : ''}`}
               >
-                {dockApps.map((app) => (
-                  <AppIconTile
-                    key={app.packageName}
-                    app={app}
-                    override={state.overrides[app.packageName]}
-                    sizePx={state.settings.iconSize}
-                    defaultShape={state.settings.iconShape}
-                    monoIcons={state.settings.monoIcons}
-                    glassIcons={state.settings.glassIcons}
-                    showLabel={state.settings.showDockLabels}
-                    onTap={() => handleLaunchApp(app)}
-                    onLongPress={() => setActionTarget({ app, source: 'dock' })}
-                  />
-                ))}
+                {dockItems.map((dockItem) => {
+                  const app = appsByPkg[dockItem.packageName];
+                  return (
+                    <div
+                      key={dockItem.id}
+                      className="flex flex-1 max-w-[74px] items-center justify-center overflow-visible"
+                    >
+                      <AppIconTile
+                        item={dockItem}
+                        resolvedApp={app}
+                        appSizePercent={prefs.appSizePercent}
+                        defaultShape={prefs.iconShape}
+                        monoIcons={prefs.monoIcons}
+                        glassIcons={prefs.glassIcons}
+                        showLabel={prefs.showDockLabels}
+                        accent={accent}
+                        isDragging={dragState?.item.id === dockItem.id}
+                        onTap={() => handleLaunch(dockItem.packageName, dockItem.label)}
+                        onStartDrag={(cx, cy) =>
+                          setDragState({
+                            item: dockItem,
+                            fromSource: 'dock',
+                            startX: cx,
+                            startY: cy,
+                            currentX: cx,
+                            currentY: cy,
+                            hasMoved: false,
+                          })
+                        }
+                        onLongPressAction={() => setActionItem(dockItem)}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
 
-        {/* Browser preview toast */}
-        {launchToast && (
-          <div className="pointer-events-none fixed top-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-black/90 px-4 py-1.5 text-[12px] font-semibold text-white shadow-xl">
-            {launchToast}
+        {/* Drag Ghost */}
+        {dragState?.hasMoved && (
+          <div
+            style={{
+              left: dragState.currentX,
+              top: dragState.currentY,
+              transform: 'translate(-50%, -50%) scale(1.08)',
+            }}
+            className="pointer-events-none fixed z-50 h-16 w-16"
+          >
+            <AppIconTile
+              item={dragState.item}
+              resolvedApp={appsByPkg[dragState.item.packageName]}
+              appSizePercent={Math.min(130, prefs.appSizePercent)}
+              defaultShape={prefs.iconShape}
+              monoIcons={prefs.monoIcons}
+              glassIcons={prefs.glassIcons}
+              showLabel={false}
+              accent={accent}
+              onTap={() => {}}
+              onStartDrag={() => {}}
+              onLongPressAction={() => {}}
+            />
           </div>
         )}
+
+        <AnimatePresence>
+          {launchToast && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-[14px] border border-white/[0.16] bg-[#121216]/92 px-3.5 py-2 text-[12px] font-semibold text-white backdrop-blur-xl"
+            >
+              {launchToast}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <AppDrawer
           isOpen={drawerOpen}
           focusSearch={drawerFocusSearch}
           apps={apps}
-          overrides={state.overrides}
-          settings={state.settings}
+          prefs={prefs}
+          accent={accent}
           onClose={() => setDrawerOpen(false)}
           onLaunchApp={(app) => {
-            handleLaunchApp(app);
             setDrawerOpen(false);
+            handleLaunch(app.packageName, app.name);
           }}
-          onLongPressApp={(app) => setActionTarget({ app, source: 'drawer' })}
+          onStartDragFromDrawer={(app, cx, cy) => {
+            setDrawerOpen(false);
+            setDragState({
+              item: {
+                id: `drawer-${app.packageName}-${Date.now()}`,
+                type: 'app',
+                packageName: app.packageName,
+                label: app.name,
+                iconKey: 'sparkles',
+                customTint: '',
+                page: pageIdx,
+                row: 0,
+                col: 0,
+                colSpan: 1,
+                rowSpan: 1,
+                isDock: false,
+                iconDataUrl: app.iconDataUrl,
+              },
+              fromSource: 'drawer',
+              startX: cx,
+              startY: cy,
+              currentX: cx,
+              currentY: cy,
+              hasMoved: true,
+            });
+          }}
+          onOpenItemActions={(item) => setActionItem(item)}
           onToggleLayout={() =>
-            handleUpdateSettings({
-              drawerLayout: state.settings.drawerLayout === 'grid' ? 'list' : 'grid',
-            })
+            updatePrefs({ drawerLayout: prefs.drawerLayout === 'grid' ? 'list' : 'grid' })
           }
-        />
-
-        <FolderModal
-          folder={openFolderItem}
-          appsByPkg={appsByPkg}
-          overrides={state.overrides}
-          settings={state.settings}
-          onClose={() => setOpenFolderId(null)}
-          onRename={(nextName) => {
-            if (!openFolderId) return;
-            setState((prev) => ({
-              ...prev,
-              pages: prev.pages.map((p) => ({
-                ...p,
-                items: p.items.map((it) =>
-                  it.id === openFolderId && it.kind === 'folder'
-                    ? { ...it, name: nextName }
-                    : it
-                ),
-              })),
-            }));
-          }}
-          onLaunchApp={handleLaunchApp}
-          onRemoveApp={(pkg) => {
-            if (!openFolderId) return;
-            setState((prev) => ({
-              ...prev,
-              pages: prev.pages.map((p) => ({
-                ...p,
-                items: p.items.map((it) =>
-                  it.id === openFolderId && it.kind === 'folder'
-                    ? { ...it, packageNames: it.packageNames.filter((x) => x !== pkg) }
-                    : it
-                ),
-              })),
-            }));
-          }}
-          onDeleteFolder={() => {
-            if (!openFolderId) return;
-            setState((prev) => ({
-              ...prev,
-              pages: prev.pages.map((p) => ({
-                ...p,
-                items: p.items.filter((it) => it.id !== openFolderId),
-              })),
-            }));
+          onOpenStealth={() => {
+            setDrawerOpen(false);
+            setStealthOpen(true);
           }}
         />
 
         <DesktopMenuSheet
           isOpen={desktopMenuOpen}
-          canDeletePage={state.pages.length > 1}
+          canDeletePage={pageIdx > 0}
           isNative={isNativeLauncher()}
           onClose={() => setDesktopMenuOpen(false)}
-          onAddWidget={handleAddWidget}
+          onAddWidget={(kind) => {
+            const colSpan = kind === 'clock' ? Math.min(prefs.homeCols, 4) : 2;
+            const rowSpan = kind === 'clock' ? 2 : 1;
+            const slot = findNextAvailableSlot(
+              prefs.homeItems,
+              colSpan,
+              rowSpan,
+              prefs.homeCols,
+              prefs.homeRows,
+              pageIdx
+            );
+            updatePrefs({
+              homeItems: [
+                ...prefs.homeItems,
+                {
+                  id: `w-${kind}-${Date.now()}`,
+                  type: 'widget',
+                  packageName: '',
+                  label: kind,
+                  iconKey: kind,
+                  customTint: '',
+                  page: slot.page,
+                  row: slot.row,
+                  col: slot.col,
+                  colSpan,
+                  rowSpan,
+                  isDock: false,
+                  widgetKind: kind,
+                },
+              ],
+            });
+          }}
           onOpenAppDrawer={() => {
             setDrawerFocusSearch(false);
             setDrawerOpen(true);
           }}
-          onAddPage={() => {
-            setState((prev) => ({
-              ...prev,
-              pages: [...prev.pages, { id: `page-${Date.now()}`, items: [] }],
-            }));
-            setPageIdx(state.pages.length);
-          }}
+          onAddPage={() => setPageIdx(totalPages)}
           onDeletePage={() => {
-            if (state.pages.length <= 1) return;
-            setState((prev) => ({
-              ...prev,
-              pages: prev.pages.filter((_, idx) => idx !== safePageIdx),
-            }));
-            setPageIdx(Math.max(0, safePageIdx - 1));
+            updatePrefs({
+              homeItems: prefs.homeItems.filter((i) => i.isDock || i.page !== pageIdx),
+            });
+            setPageIdx((p) => Math.max(0, p - 1));
           }}
-          onOpenSettings={(tab) => {
-            setSettingsTab(tab || 'home');
+          onOpenSettings={(t) => {
+            setSettingsTab(t === 'look' ? 'look' : 'home');
             setSettingsOpen(true);
           }}
           onSetDefaultHome={() => openDefaultHomeChooser()}
         />
 
+        <AppActionSheet
+          item={actionItem}
+          resolvedApp={actionItem ? appsByPkg[actionItem.packageName] : undefined}
+          isPrivate={actionItem ? prefs.privatePackages.includes(actionItem.packageName) : false}
+          accent={accent}
+          onClose={() => setActionItem(null)}
+          onRemoveFromHome={() => {
+            if (actionItem) {
+              updatePrefs({
+                homeItems: prefs.homeItems.filter((i) => i.id !== actionItem.id),
+              });
+            }
+          }}
+          onTogglePrivate={() => {
+            if (actionItem?.packageName) handleTogglePrivate(actionItem.packageName);
+          }}
+          onAppInfo={() => {
+            if (actionItem?.packageName) openAppInfoScreen(actionItem.packageName);
+          }}
+          onUninstall={() => {
+            if (actionItem?.packageName) uninstallAppPackage(actionItem.packageName);
+          }}
+          onSavePatch={(patch) => {
+            if (!actionItem) return;
+            updatePrefs({
+              homeItems: prefs.homeItems.map((i) =>
+                i.id === actionItem.id ? { ...i, ...patch } : i
+              ),
+            });
+          }}
+        />
+
+        <StealthVaultSheet
+          isOpen={stealthOpen}
+          isUnlocked={stealthUnlocked}
+          apps={apps}
+          prefs={prefs}
+          accent={accent}
+          onUnlock={() => setStealthUnlocked(true)}
+          onLock={() => setStealthUnlocked(false)}
+          onTogglePrivate={handleTogglePrivate}
+          onLaunchApp={(app) => {
+            setStealthOpen(false);
+            handleLaunch(app.packageName, app.name);
+          }}
+          onClose={() => setStealthOpen(false)}
+        />
+
         <LauncherSettingsSheet
           isOpen={settingsOpen}
           initialTab={settingsTab}
-          state={state}
-          onUpdateSettings={handleUpdateSettings}
+          prefs={prefs}
+          accent={accent}
+          onUpdatePrefs={updatePrefs}
+          onOpenStealth={() => setStealthOpen(true)}
           onClose={() => setSettingsOpen(false)}
-        />
-
-        <AppActionSheet
-          app={actionTarget?.app ?? null}
-          source={actionTarget?.source ?? 'drawer'}
-          override={actionTarget ? state.overrides[actionTarget.app.packageName] : undefined}
-          isHidden={
-            actionTarget
-              ? state.settings.hiddenPackages.includes(actionTarget.app.packageName)
-              : false
-          }
-          onClose={() => setActionTarget(null)}
-          onAddToHome={() => {
-            if (actionTarget) handleAddAppToHome(actionTarget.app);
-          }}
-          onRemoveFromHome={() => {
-            if (!actionTarget) return;
-            if (actionTarget.source === 'dock') {
-              setState((prev) => ({
-                ...prev,
-                dock: prev.dock.filter((p) => p !== actionTarget.app.packageName),
-              }));
-            } else if (actionTarget.itemId) {
-              setState((prev) => ({
-                ...prev,
-                pages: prev.pages.map((p) => ({
-                  ...p,
-                  items: p.items.filter((it) => it.id !== actionTarget.itemId),
-                })),
-              }));
-            }
-          }}
-          onAddToFolder={() => {
-            if (actionTarget) handleAddToFolder(actionTarget.app.packageName);
-          }}
-          onToggleHidden={() => {
-            if (!actionTarget) return;
-            const pkg = actionTarget.app.packageName;
-            setState((prev) => {
-              const hidden = prev.settings.hiddenPackages.includes(pkg)
-                ? prev.settings.hiddenPackages.filter((p) => p !== pkg)
-                : [...prev.settings.hiddenPackages, pkg];
-              return { ...prev, settings: { ...prev.settings, hiddenPackages: hidden } };
-            });
-          }}
-          onAppInfo={() => {
-            if (actionTarget) openAppInfoScreen(actionTarget.app.packageName);
-          }}
-          onUninstall={() => {
-            if (actionTarget) uninstallAppPackage(actionTarget.app.packageName);
-          }}
-          onSaveOverride={(next: CustomAppOverride | null) => {
-            if (!actionTarget) return;
-            const pkg = actionTarget.app.packageName;
-            setState((prev) => {
-              const nextOverrides = { ...prev.overrides };
-              if (next === null) delete nextOverrides[pkg];
-              else nextOverrides[pkg] = next;
-              return { ...prev, overrides: nextOverrides };
-            });
-          }}
         />
       </div>
     </MotionConfig>
