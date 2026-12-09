@@ -676,9 +676,7 @@ class GlyphBridge(
             val iconWidgetCount = widgetMgr.getAppWidgetIds(
                 ComponentName(context, GlyphIconWidgetProvider::class.java)
             ).size
-            val customWidgetCount = widgetMgr.getAppWidgetIds(
-                ComponentName(context, GlyphWidgetProvider::class.java)
-            ).size
+            val customWidgetCount = GlyphWidgetProvider.allWidgetIds(context).size
 
             val lowerPkg = pkg.lowercase()
             val lowerLabel = label.lowercase()
@@ -800,12 +798,11 @@ class GlyphBridge(
     fun getBoundWidgetCount(kind: String): Int {
         return try {
             val mgr = AppWidgetManager.getInstance(context)
-            val cls = if (kind == "icon") {
-                GlyphIconWidgetProvider::class.java
+            if (kind == "icon") {
+                mgr.getAppWidgetIds(ComponentName(context, GlyphIconWidgetProvider::class.java)).size
             } else {
-                GlyphWidgetProvider::class.java
+                GlyphWidgetProvider.allWidgetIds(context).size
             }
-            mgr.getAppWidgetIds(ComponentName(context, cls)).size
         } catch (_: Exception) {
             0
         }
@@ -1114,22 +1111,23 @@ class GlyphBridge(
         val statusObj = JSONObject()
         return try {
             val mgr = AppWidgetManager.getInstance(context)
-            val beforeCount = mgr.getAppWidgetIds(
-                ComponentName(context, GlyphWidgetProvider::class.java)
-            ).size
+            val beforeCount = GlyphWidgetProvider.allWidgetIds(context).size
 
             val json = JSONObject(payloadJson)
+            val size = json.optString("size", "2x2").ifBlank { "2x2" }
             val rawImg = json.optString("imageBase64", "")
             if (rawImg.isNotBlank()) {
                 val b64 = if (rawImg.contains("base64,")) rawImg.substringAfter("base64,") else rawImg
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
                 val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 if (decoded != null) {
-                    val safeBitmap = scaleBitmap(decoded, 720)
+                    val safeBitmap = scaleBitmap(decoded, 1280)
                     val out = ByteArrayOutputStream()
                     safeBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
                     val pngBytes = out.toByteArray()
+                    File(context.filesDir, "pending_widget_$size.png").writeBytes(pngBytes)
                     File(context.filesDir, "pending_widget.png").writeBytes(pngBytes)
+                    File(context.filesDir, "widget_latest_$size.png").writeBytes(pngBytes)
                     File(context.filesDir, "widget_latest.png").writeBytes(pngBytes)
                     safeBitmap.recycle()
                 }
@@ -1137,6 +1135,8 @@ class GlyphBridge(
 
             context.getSharedPreferences(GlyphWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
+                .putString("pending_config_$size", payloadJson)
+                .putString("latest_config_$size", payloadJson)
                 .putString("latest_widget", payloadJson)
                 .apply()
 
@@ -1144,7 +1144,7 @@ class GlyphBridge(
                 mainHandler.post {
                     Toast.makeText(
                         context,
-                        "Launcher blocked widget pin—place 'Glyph Widget' manually from Widgets drawer",
+                        "Launcher blocked widget pin—place 'Glyph Widget ($size)' from Widgets drawer",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -1153,14 +1153,16 @@ class GlyphBridge(
                 statusObj.put("beforeCount", beforeCount)
                 statusObj.put(
                     "reason",
-                    "Your active launcher doesn't allow auto-pinning widgets—open its Widgets menu and add 'Glyph Widget' manually"
+                    "Your active launcher doesn't allow auto-pinning widgets—open its Widgets menu and add 'Glyph Widget (${size.replace("x", "×")})' manually"
                 )
                 return statusObj.toString()
             }
 
-            val provider = ComponentName(context, GlyphWidgetProvider::class.java)
-            val pinnedIntent = Intent(context, GlyphWidgetProvider::class.java).apply {
+            val providerClass = GlyphWidgetProvider.providerClassForSize(size)
+            val provider = ComponentName(context, providerClass)
+            val pinnedIntent = Intent(context, providerClass).apply {
                 action = GlyphWidgetProvider.ACTION_WIDGET_PINNED
+                putExtra(GlyphWidgetProvider.EXTRA_SIZE, size)
             }
             val mutabilityFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PendingIntent.FLAG_MUTABLE
@@ -1179,7 +1181,7 @@ class GlyphBridge(
                 if (!requested) {
                     Toast.makeText(
                         context,
-                        "Launcher rejected widget pin—try placing 'Glyph Widget' from Widgets menu",
+                        "Launcher rejected widget pin—place 'Glyph Widget ($size)' from Widgets menu",
                         Toast.LENGTH_LONG
                     ).show()
                 }

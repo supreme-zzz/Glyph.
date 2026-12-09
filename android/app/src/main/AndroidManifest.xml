@@ -69,13 +69,56 @@
         <receiver
             android:name=".GlyphWidgetProvider"
             android:exported="true"
-            android:label="Glyph Widget">
+            android:label="Glyph Widget (2×2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+                <action android:name="android.intent.action.BATTERY_LOW" />
+                <action android:name="android.intent.action.BATTERY_OKAY" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glyph_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".GlyphWidget2x1Provider"
+            android:exported="true"
+            android:label="Glyph Widget (2×1)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/glyph_widget_info" />
+                android:resource="@xml/glyph_widget_2x1_info" />
+        </receiver>
+
+        <receiver
+            android:name=".GlyphWidget4x1Provider"
+            android:exported="true"
+            android:label="Glyph Widget (4×1)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glyph_widget_4x1_info" />
+        </receiver>
+
+        <receiver
+            android:name=".GlyphWidget4x2Provider"
+            android:exported="true"
+            android:label="Glyph Widget (4×2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glyph_widget_4x2_info" />
         </receiver>
 
         <receiver

@@ -98,10 +98,10 @@ export function WidgetRenderer({
     widget.size === '2x2'
       ? 'aspect-square'
       : widget.size === '4x1'
-      ? 'aspect-[3.2/1]'
+      ? 'aspect-[4/1]'
       : widget.size === '2x1'
       ? 'aspect-[2/1]'
-      : 'aspect-[1.85/1]';
+      : 'aspect-[2/1]';
 
   const containerWidthClass = compact
     ? 'w-full'

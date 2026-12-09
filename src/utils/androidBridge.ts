@@ -319,12 +319,33 @@ export function pinNativeShortcut(payload: {
   return pinNativeShortcutDetailed(payload).dispatched;
 }
 
-export function pinNativeWidgetDetailed(payload: {
+export interface NativeWidgetPinPayload {
   widgetId: string;
   type: WidgetType;
   size: WidgetSize;
   imageBase64: string;
-}): PinDispatchResult {
+  surface?: string;
+  fontStyle?: string;
+  corners?: string;
+  padding?: number;
+  rimBorder?: boolean;
+  useAccentText?: boolean;
+  clockMode?: 'digital' | 'analog';
+  use24Hour?: boolean;
+  showDate?: boolean;
+  noteTitle?: string;
+  noteBody?: string;
+  countdownTitle?: string;
+  countdownDate?: string;
+  countdownMode?: 'until' | 'since';
+  calendarShowWeek?: boolean;
+  accentHex?: string;
+  onAccentHex?: string;
+  wallpaperBgHex?: string;
+  wallpaperGlowHex?: string;
+}
+
+export function pinNativeWidgetDetailed(payload: NativeWidgetPinPayload): PinDispatchResult {
   try {
     const bridge = getAndroidBridge();
     if (typeof bridge?.pinWidgetWithStatus === 'function') {
@@ -348,12 +369,7 @@ export function pinNativeWidgetDetailed(payload: {
   return { dispatched: false, supported: false };
 }
 
-export function pinNativeWidget(payload: {
-  widgetId: string;
-  type: WidgetType;
-  size: WidgetSize;
-  imageBase64: string;
-}): boolean {
+export function pinNativeWidget(payload: NativeWidgetPinPayload): boolean {
   return pinNativeWidgetDetailed(payload).dispatched;
 }
 

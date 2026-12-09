@@ -198,6 +198,26 @@ export function WidgetEditorScreen({
         type: widget.type,
         size: widget.size,
         imageBase64: dataUrl,
+        surface: widget.surface,
+        fontStyle: widget.fontStyle,
+        corners: widget.corners,
+        padding: widget.padding,
+        rimBorder: widget.rimBorder,
+        useAccentText: widget.useAccentText,
+        clockMode: widget.clockMode,
+        use24Hour: widget.use24Hour,
+        showDate: widget.showDate,
+        noteTitle: widget.noteTitle,
+        noteBody: widget.noteBody,
+        countdownTitle: widget.countdownTitle,
+        countdownDate: widget.countdownDate,
+        countdownMode: widget.countdownMode,
+        calendarShowWeek: widget.calendarShowWeek,
+        accentHex: themeAccent.hex,
+        onAccentHex: themeAccent.onAccentHex,
+        wallpaperBgHex: activeWallpaper.customConfig?.baseHex || '#0B0B0E',
+        wallpaperGlowHex:
+          activeWallpaper.customConfig?.glow1Hex || themeAccent.hex,
       });
 
       const outcome = await waitForLauncherPinOutcome({
