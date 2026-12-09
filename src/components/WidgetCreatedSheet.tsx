@@ -1,12 +1,16 @@
 import { AlertCircle, Check, Home, Plus, RefreshCw } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import { WallpaperPreset } from '../data/wallpapers';
 import { getWidgetTemplateLabel } from '../data/widgets';
 import { WidgetLiveState } from '../hooks/useWidgetLiveState';
 import { PinOutcomeStatus, ThemeAccent, WidgetConfig } from '../types';
-import { isNativeBridgeAvailable, pinNativeWidgetDetailed } from '../utils/androidBridge';
+import {
+  isNativeBridgeAvailable,
+  pinNativeWidgetDetailed,
+  waitForLauncherPinOutcome,
+} from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { getElementAnimate, getElementInitial } from '../utils/transitions';
 import { WidgetRenderer } from './WidgetRenderer';
@@ -40,10 +44,25 @@ export function WidgetCreatedSheet({
 }: WidgetCreatedSheetProps) {
   const { sheetTransition, durationScale, animationStyle, animationSpeed } = useMotionSettings();
 
-  const resolvedStatus: PinOutcomeStatus =
+  const initialStatus: PinOutcomeStatus =
     pinStatus ??
     (pinnedNatively ? 'pinned' : isNativeBridgeAvailable() ? 'rejected' : 'saved_only');
-  const isWarning = resolvedStatus === 'rejected' || resolvedStatus === 'unconfirmed';
+
+  const [liveStatus, setLiveStatus] = useState<PinOutcomeStatus>(initialStatus);
+  const [liveReason, setLiveReason] = useState<string>(pinReason || '');
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setLiveStatus(initialStatus);
+      setLiveReason(pinReason || '');
+      setIsRetrying(false);
+    }
+  }, [isOpen, initialStatus, pinReason]);
+
+  const resolvedStatus = liveStatus;
+  const isRejected = resolvedStatus === 'rejected';
+  const isWarning = isRejected || resolvedStatus === 'unconfirmed';
 
   useEffect(() => {
     if (!isOpen) return;
@@ -60,11 +79,31 @@ export function WidgetCreatedSheet({
       : resolvedStatus === 'rejected'
         ? 'Launcher declined widget pin'
         : resolvedStatus === 'unconfirmed'
-          ? 'Sent to launcher — not confirmed'
+          ? 'Sent to Android launcher'
           : 'Saved to Others widget library';
 
   const titleText =
     resolvedStatus === 'rejected' ? 'Widget saved, not pinned' : 'Widget ready';
+
+  const handleRetryWidget = async () => {
+    if (!widget.exportedDataUrl || isRetrying) return;
+    triggerHaptic('medium');
+    setIsRetrying(true);
+    try {
+      const dispatch = pinNativeWidgetDetailed({
+        widgetId: widget.id,
+        type: widget.type,
+        size: widget.size,
+        imageBase64: widget.exportedDataUrl,
+      });
+      const outcome = await waitForLauncherPinOutcome({ kind: 'widget', dispatch });
+      setLiveStatus(outcome.status);
+      setLiveReason(outcome.reason || '');
+      if (outcome.status === 'pinned') triggerHaptic('success');
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -109,7 +148,7 @@ export function WidgetCreatedSheet({
               </motion.div>
 
               <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-zinc-300">
-                {isWarning ? (
+                {isRejected ? (
                   <AlertCircle className="h-4 w-4 text-amber-400" strokeWidth={2.4} />
                 ) : (
                   <Check
@@ -129,27 +168,23 @@ export function WidgetCreatedSheet({
               </h2>
 
               <p className="mt-1.5 max-w-[310px] text-[14px] leading-[1.45] text-zinc-400">
-                {isWarning && pinReason
-                  ? pinReason
+                {isWarning && liveReason
+                  ? liveReason
                   : `${getWidgetTemplateLabel(widget.type)} (${widget.size.replace('x', '×')}) saved in your custom style.`}
               </p>
 
               {isWarning && isNativeBridgeAvailable() && widget.exportedDataUrl && (
                 <button
                   type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    pinNativeWidgetDetailed({
-                      widgetId: widget.id,
-                      type: widget.type,
-                      size: widget.size,
-                      imageBase64: widget.exportedDataUrl || '',
-                    });
-                  }}
-                  className="mt-3 flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-4 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c]"
+                  disabled={isRetrying}
+                  onClick={() => void handleRetryWidget()}
+                  className="mt-3 flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-4 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c] disabled:opacity-50"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
-                  <span>Retry widget pin</span>
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${isRetrying ? 'animate-spin' : ''}`}
+                    style={{ color: themeAccent.hex }}
+                  />
+                  <span>{isRetrying ? 'Checking…' : 'Retry widget pin'}</span>
                 </button>
               )}
 

@@ -739,8 +739,20 @@ class GlyphBridge(
                 prefs.getInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, GlyphIconWidgetProvider.DEFAULT_ICON_SCALE)
                     .coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
             )
-            put("innerPaddingDp", prefs.getInt(GlyphIconWidgetProvider.PREF_INNER_PADDING_DP, 0).coerceIn(0, 20))
-            put("verticalOffsetDp", prefs.getInt(GlyphIconWidgetProvider.PREF_VERTICAL_OFFSET_DP, 0).coerceIn(-12, 12))
+            put(
+                "innerPaddingDp",
+                prefs.getInt(
+                    GlyphIconWidgetProvider.PREF_INNER_PADDING_DP,
+                    GlyphIconWidgetProvider.DEFAULT_INNER_PADDING_DP
+                ).coerceIn(0, 20)
+            )
+            put(
+                "verticalOffsetDp",
+                prefs.getInt(
+                    GlyphIconWidgetProvider.PREF_VERTICAL_OFFSET_DP,
+                    GlyphIconWidgetProvider.DEFAULT_VERTICAL_OFFSET_DP
+                ).coerceIn(-12, 12)
+            )
             put("cornerRadiusDp", prefs.getInt(GlyphIconWidgetProvider.PREF_CORNER_RADIUS_DP, 0).coerceIn(0, 28))
             put("showLabel", prefs.getBoolean(GlyphIconWidgetProvider.PREF_SHOW_LABEL, true))
             put("labelSizeSp", prefs.getInt(GlyphIconWidgetProvider.PREF_LABEL_SIZE_SP, 11).coerceIn(9, 14))
@@ -888,11 +900,16 @@ class GlyphBridge(
                 val callbackIntent = Intent(context, ShortcutPinReceiver::class.java).apply {
                     putExtra(ShortcutPinReceiver.EXTRA_LABEL, label)
                 }
+                val shortcutMutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_MUTABLE
+                } else {
+                    0
+                }
                 val callbackPending = PendingIntent.getBroadcast(
                     context,
                     (System.currentTimeMillis() and 0x7FFFFFFF).toInt(),
                     callbackIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    PendingIntent.FLAG_UPDATE_CURRENT or shortcutMutFlag
                 )
                 val sent = runOnMainSync(2500L) {
                     if (rateLimited) {

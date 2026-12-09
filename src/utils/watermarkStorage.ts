@@ -2,19 +2,17 @@ const WATERMARK_STORAGE_KEY = 'glyph_remove_watermark_v1';
 
 export function loadRemoveWatermark(): boolean {
   try {
-    return localStorage.getItem(WATERMARK_STORAGE_KEY) === '1';
+    const stored = localStorage.getItem(WATERMARK_STORAGE_KEY);
+    if (stored !== null) return stored === '1';
+    return true;
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function saveRemoveWatermark(enabled: boolean): void {
   try {
-    if (enabled) {
-      localStorage.setItem(WATERMARK_STORAGE_KEY, '1');
-    } else {
-      localStorage.removeItem(WATERMARK_STORAGE_KEY);
-    }
+    localStorage.setItem(WATERMARK_STORAGE_KEY, enabled ? '1' : '0');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('glyph-watermark-changed'));
     }
@@ -26,7 +24,7 @@ export function saveRemoveWatermark(enabled: boolean): void {
 const WIDGET_ICON_SCALE_KEY = 'glyph_widget_icon_scale_v1';
 export const MIN_WIDGET_ICON_SCALE = 50;
 export const MAX_WIDGET_ICON_SCALE = 115;
-export const DEFAULT_WIDGET_ICON_SCALE = 100;
+export const DEFAULT_WIDGET_ICON_SCALE = 90;
 
 export function clampWidgetIconScale(scale: number): number {
   if (!Number.isFinite(scale)) return DEFAULT_WIDGET_ICON_SCALE;

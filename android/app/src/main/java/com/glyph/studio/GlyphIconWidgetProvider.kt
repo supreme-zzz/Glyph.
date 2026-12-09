@@ -87,7 +87,9 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
         const val PREF_CELL_MAX_W = "cell_max_w_dp"
         const val PREF_CELL_MAX_H = "cell_max_h_dp"
 
-        const val DEFAULT_ICON_SCALE = 100
+        const val DEFAULT_ICON_SCALE = 90
+        const val DEFAULT_INNER_PADDING_DP = 4
+        const val DEFAULT_VERTICAL_OFFSET_DP = 2
         const val MIN_ICON_SCALE = 50
         const val MAX_ICON_SCALE = 130
 
@@ -199,8 +201,8 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val scalePct = prefs.getInt(PREF_ICON_SCALE, DEFAULT_ICON_SCALE)
                 .coerceIn(MIN_ICON_SCALE, MAX_ICON_SCALE)
-            val innerPaddingDp = prefs.getInt(PREF_INNER_PADDING_DP, 0).coerceIn(0, 20)
-            val verticalOffsetDp = prefs.getInt(PREF_VERTICAL_OFFSET_DP, 0).coerceIn(-12, 12)
+            val innerPaddingDp = prefs.getInt(PREF_INNER_PADDING_DP, DEFAULT_INNER_PADDING_DP).coerceIn(0, 20)
+            val verticalOffsetDp = prefs.getInt(PREF_VERTICAL_OFFSET_DP, DEFAULT_VERTICAL_OFFSET_DP).coerceIn(-12, 12)
             val cornerRadiusDp = prefs.getInt(PREF_CORNER_RADIUS_DP, 0).coerceIn(0, 28)
             val showLabel = prefs.getBoolean(PREF_SHOW_LABEL, true)
             val labelSizeSp = prefs.getInt(PREF_LABEL_SIZE_SP, 11).coerceIn(9, 14)

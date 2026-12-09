@@ -1,6 +1,6 @@
-import { AlertCircle, Check, Home, LayoutGrid, Plus, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, Home, LayoutGrid, Loader2, Plus, ShieldCheck } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useMotionSettings } from '../context/MotionSettingsContext';
 import {
   IconShape,
@@ -15,6 +15,7 @@ import {
   openNativeAppSettings,
   pinNativeIconWidgetDetailed,
   pinNativeShortcutDetailed,
+  waitForLauncherPinOutcome,
 } from '../utils/androidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { renderWidgetScaledIconDataUrl } from '../utils/iconExport';
@@ -63,11 +64,26 @@ export function ShortcutCreatedSheet({
 }: ShortcutCreatedSheetProps) {
   const { sheetTransition, durationScale, animationStyle, animationSpeed } = useMotionSettings();
 
-  const displayName = shortcutName.trim() || selectedApp.name;
-  const resolvedStatus: PinOutcomeStatus =
+  const initialStatus: PinOutcomeStatus =
     pinStatus ??
     (pinnedNatively ? 'pinned' : isNativeBridgeAvailable() ? 'rejected' : 'saved_only');
-  const isWarning = resolvedStatus === 'rejected' || resolvedStatus === 'unconfirmed';
+
+  const [liveStatus, setLiveStatus] = useState<PinOutcomeStatus>(initialStatus);
+  const [liveReason, setLiveReason] = useState<string>(pinReason || '');
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setLiveStatus(initialStatus);
+      setLiveReason(pinReason || '');
+      setIsRetrying(false);
+    }
+  }, [isOpen, initialStatus, pinReason]);
+
+  const displayName = shortcutName.trim() || selectedApp.name;
+  const resolvedStatus = liveStatus;
+  const isRejected = resolvedStatus === 'rejected';
+  const isUnconfirmed = resolvedStatus === 'unconfirmed';
 
   useEffect(() => {
     if (!isOpen) return;
@@ -86,15 +102,49 @@ export function ShortcutCreatedSheet({
       : resolvedStatus === 'rejected'
         ? 'Launcher declined pin'
         : resolvedStatus === 'unconfirmed'
-          ? 'Sent to launcher — not confirmed'
+          ? 'Sent to Android launcher'
           : 'Saved to Recent shortcuts';
 
   const titleText =
     resolvedStatus === 'rejected'
       ? 'Not added to home screen'
-      : resolvedStatus === 'unconfirmed'
-        ? 'Check your home screen'
-        : 'Shortcut ready';
+      : 'Shortcut ready';
+
+  const handleRetryAlternative = async () => {
+    const iconSrc = exportedDataUrl || imageSrc;
+    if (!iconSrc || isRetrying) return;
+    triggerHaptic('medium');
+    setIsRetrying(true);
+    try {
+      if (removeWatermark) {
+        const dispatch = pinNativeShortcutDetailed({
+          packageName: selectedApp.packageName,
+          label: displayName,
+          iconBase64: iconSrc,
+          shape: styleConfig.shape,
+        });
+        const outcome = await waitForLauncherPinOutcome({ kind: 'shortcut', dispatch });
+        setLiveStatus(outcome.status);
+        setLiveReason(outcome.reason || '');
+        if (outcome.status === 'pinned') triggerHaptic('success');
+      } else {
+        const scaledSrc = hasNativeIconWidgetScale()
+          ? iconSrc
+          : await renderWidgetScaledIconDataUrl(iconSrc, loadWidgetIconScale());
+        const dispatch = pinNativeIconWidgetDetailed({
+          packageName: selectedApp.packageName,
+          label: displayName,
+          iconBase64: scaledSrc,
+        });
+        const outcome = await waitForLauncherPinOutcome({ kind: 'icon_widget', dispatch });
+        setLiveStatus(outcome.status);
+        setLiveReason(outcome.reason || '');
+        if (outcome.status === 'pinned') triggerHaptic('success');
+      }
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -151,7 +201,7 @@ export function ShortcutCreatedSheet({
               </motion.div>
 
               <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-zinc-300">
-                {isWarning ? (
+                {isRejected ? (
                   <AlertCircle className="h-4 w-4 text-amber-400" strokeWidth={2.4} />
                 ) : (
                   <Check
@@ -171,8 +221,8 @@ export function ShortcutCreatedSheet({
               </h2>
 
               <p className="mt-1.5 max-w-[310px] text-[14px] leading-[1.45] text-zinc-400">
-                {isWarning && pinReason
-                  ? pinReason
+                {(isRejected || isUnconfirmed) && liveReason
+                  ? liveReason
                   : `Custom ${styleConfig.shape} icon for ${selectedApp.name} is saved and ready.`}
               </p>
 
@@ -180,36 +230,15 @@ export function ShortcutCreatedSheet({
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      const iconSrc = exportedDataUrl || imageSrc;
-                      if (!iconSrc) return;
-                      if (removeWatermark) {
-                        pinNativeShortcutDetailed({
-                          packageName: selectedApp.packageName,
-                          label: displayName,
-                          iconBase64: iconSrc,
-                          shape: styleConfig.shape,
-                        });
-                      } else {
-                        void (async () => {
-                          const scaledSrc = hasNativeIconWidgetScale()
-                            ? iconSrc
-                            : await renderWidgetScaledIconDataUrl(
-                                iconSrc,
-                                loadWidgetIconScale()
-                              );
-                          pinNativeIconWidgetDetailed({
-                            packageName: selectedApp.packageName,
-                            label: displayName,
-                            iconBase64: scaledSrc,
-                          });
-                        })();
-                      }
-                    }}
-                    className="flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c]"
+                    disabled={isRetrying}
+                    onClick={() => void handleRetryAlternative()}
+                    className="flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#1d1d22] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#26262c] disabled:opacity-50"
                   >
-                    <LayoutGrid className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
+                    {isRetrying ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: themeAccent.hex }} />
+                    ) : (
+                      <LayoutGrid className="h-3.5 w-3.5" style={{ color: themeAccent.hex }} />
+                    )}
                     <span>
                       {removeWatermark
                         ? 'Try standard shortcut'

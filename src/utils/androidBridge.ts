@@ -54,9 +54,9 @@ interface NativeAppPayload {
 }
 
 const DEFAULT_CALIBRATION: LauncherCalibrationConfig = {
-  iconScale: 100,
-  innerPaddingDp: 0,
-  verticalOffsetDp: 0,
+  iconScale: 90,
+  innerPaddingDp: 4,
+  verticalOffsetDp: 2,
   cornerRadiusDp: 0,
   showLabel: true,
   labelSizeSp: 11,
@@ -393,6 +393,11 @@ export function pinNativeIconWidget(payload: {
   return pinNativeIconWidgetDetailed(payload).dispatched;
 }
 
+export function hasDetailedNativePinApi(): boolean {
+  const bridge = getAndroidBridge();
+  return typeof bridge?.pinWidgetWithStatus === 'function';
+}
+
 export async function waitForLauncherPinOutcome(params: {
   kind: 'shortcut' | 'icon_widget' | 'widget';
   dispatch: PinDispatchResult;
@@ -410,6 +415,8 @@ export async function waitForLauncherPinOutcome(params: {
         'Your active launcher declined or does not support this pin request.',
     };
   }
+
+  const hasDetailedApi = hasDetailedNativePinApi();
 
   return new Promise<{ status: PinOutcomeStatus; reason?: string }>((resolve) => {
     let settled = false;
@@ -443,49 +450,50 @@ export async function waitForLauncherPinOutcome(params: {
       finish({ status: 'pinned' });
     };
 
+    const resolveFallback = () => {
+      if (checkWidgetCount()) {
+        finish({ status: 'pinned' });
+        return;
+      }
+      if (!hasDetailedApi) {
+        finish({
+          status: 'unconfirmed',
+          reason:
+            'Pin request sent. Update to the latest Glyph APK in Settings for live launcher pin verification.',
+        });
+        return;
+      }
+      if (kind === 'shortcut') {
+        finish({
+          status: 'unconfirmed',
+          reason:
+            'Sent to launcher. Many third-party launchers pin shortcuts without sending a confirmation signal—check your home screen.',
+        });
+      } else {
+        finish({
+          status: 'rejected',
+          reason:
+            'Launcher dismissed or blocked adding the widget. Long-press your home screen -> Widgets to add Glyph manually.',
+        });
+      }
+    };
+
     const onFocusReturned = () => {
       if (checkWidgetCount()) {
         finish({ status: 'pinned' });
         return;
       }
       if (focusGraceTimer !== null) window.clearTimeout(focusGraceTimer);
-      focusGraceTimer = window.setTimeout(() => {
-        if (checkWidgetCount()) {
-          finish({ status: 'pinned' });
-        } else if (kind === 'shortcut') {
-          finish({
-            status: 'unconfirmed',
-            reason:
-              'Shortcut request was sent, but the launcher did not confirm adding it. Check your home screen or shortcut permission.',
-          });
-        } else {
-          finish({
-            status: 'rejected',
-            reason:
-              'Launcher dismissed or blocked adding the widget to the home screen.',
-          });
-        }
-      }, 650);
+      focusGraceTimer = window.setTimeout(resolveFallback, 650);
     };
 
     window.addEventListener('glyph-pin-confirmed', onConfirmed);
     window.addEventListener('glyph-host-focus', onFocusReturned);
     window.addEventListener('focus', onFocusReturned);
 
-    // If the launcher dropped the request without opening any dialog at all
-    maxTimer = window.setTimeout(() => {
-      if (checkWidgetCount()) {
-        finish({ status: 'pinned' });
-      } else {
-        finish({
-          status: kind === 'shortcut' ? 'unconfirmed' : 'rejected',
-          reason:
-            kind === 'shortcut'
-              ? 'Launcher did not confirm the shortcut placement.'
-              : 'Launcher did not place the widget on the home screen.',
-        });
-      }
-    }, 8500);
+    // Don't stall 8.5s for shortcuts/legacy APKs if the launcher overlay doesn't steal focus
+    const timeoutMs = kind === 'shortcut' || !hasDetailedApi ? 2600 : 7500;
+    maxTimer = window.setTimeout(resolveFallback, timeoutMs);
   });
 }
 

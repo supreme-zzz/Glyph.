@@ -49,9 +49,9 @@ const LAUNCHER_PRESETS: LauncherPreset[] = [
     id: 'default',
     label: 'Standard',
     config: {
-      iconScale: 100,
-      innerPaddingDp: 0,
-      verticalOffsetDp: 0,
+      iconScale: 90,
+      innerPaddingDp: 4,
+      verticalOffsetDp: 2,
       cornerRadiusDp: 0,
       showLabel: true,
       labelSizeSp: 11,
