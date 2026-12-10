@@ -332,10 +332,10 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
 
                 val pkg = prefs.getString("pkg_$appWidgetId", null)
                     ?: prefs.getString("pending_pkg__$ownerKey", null)
-                    ?: if (ownerKey == activeKey) prefs.getString("pending_pkg", null) else null
+                    ?: (if (ownerKey == activeKey) prefs.getString("pending_pkg", null) else null)
                 val label = prefs.getString("label_$appWidgetId", null)
                     ?: prefs.getString("pending_label__$ownerKey", null)
-                    ?: if (ownerKey == activeKey) prefs.getString("pending_label", null) else null
+                    ?: (if (ownerKey == activeKey) prefs.getString("pending_label", null) else null)
                     ?: ""
 
                 val launchIntent = if (!pkg.isNullOrBlank()) {
