@@ -95,6 +95,7 @@ open class GlyphWidgetProvider : AppWidgetProvider() {
             prefs.remove("bound_$id")
             prefs.remove("config_$id")
             prefs.remove("size_$id")
+            prefs.remove("launcher_$id")
             File(context.filesDir, "widget_$id.png").delete()
         }
         prefs.apply()
@@ -141,12 +142,42 @@ open class GlyphWidgetProvider : AppWidgetProvider() {
             return list.toIntArray()
         }
 
+        fun countWidgetsForLauncher(context: Context, launcherKey: String): Int {
+            val mgr = AppWidgetManager.getInstance(context)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            var count = 0
+            for ((cls, _) in PROVIDER_CLASSES) {
+                val ids = mgr.getAppWidgetIds(ComponentName(context, cls))
+                for (id in ids) {
+                    val owner = prefs.getString("launcher_$id", null)
+                    if (owner == null || owner == launcherKey) count++
+                }
+            }
+            return count
+        }
+
         fun refreshAllWidgets(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
             for ((cls, sizeTag) in PROVIDER_CLASSES) {
                 val ids = mgr.getAppWidgetIds(ComponentName(context, cls))
                 if (ids.isNotEmpty()) {
                     updateWidgets(context, mgr, ids, sizeTag)
+                }
+            }
+        }
+
+        fun refreshWidgetsForActiveLauncher(context: Context) {
+            val mgr = AppWidgetManager.getInstance(context)
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            for ((cls, sizeTag) in PROVIDER_CLASSES) {
+                val ids = mgr.getAppWidgetIds(ComponentName(context, cls))
+                val matching = ids.filter { id ->
+                    val owner = prefs.getString("launcher_$id", null)
+                    owner == null || owner == activeKey
+                }.toIntArray()
+                if (matching.isNotEmpty()) {
+                    updateWidgets(context, mgr, matching, sizeTag)
                 }
             }
         }
@@ -190,15 +221,38 @@ open class GlyphWidgetProvider : AppWidgetProvider() {
         private fun bindPendingToWidgetId(context: Context, appWidgetId: Int, sizeHint: String) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val targetFile = File(context.filesDir, "widget_$appWidgetId.png")
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
+            val ownerKey = prefs.getString("launcher_$appWidgetId", null) ?: activeKey
+
+            if (!prefs.contains("launcher_$appWidgetId")) {
+                prefs.edit().putString("launcher_$appWidgetId", ownerKey).apply()
+            }
+
+            // Protect already-placed/legacy widgets from ever falling back to another launcher's latest widget
+            if (targetFile.exists() && !prefs.contains("config_$appWidgetId")) {
+                val lockedLegacy = JSONObject().apply {
+                    put("type", "photo")
+                    put("size", sizeHint)
+                }.toString()
+                prefs.edit()
+                    .putBoolean("bound_$appWidgetId", true)
+                    .putString("size_$appWidgetId", sizeHint)
+                    .putString("config_$appWidgetId", lockedLegacy)
+                    .apply()
+                return
+            }
 
             if (!prefs.contains("config_$appWidgetId")) {
-                val cfgJson = prefs.getString("pending_config_$sizeHint", null)
-                    ?: prefs.getString("latest_config_$sizeHint", null)
-                    ?: prefs.getString("latest_widget", null)
+                val cfgJson = prefs.getString("pending_config__${ownerKey}__$sizeHint", null)
+                    ?: (if (ownerKey == activeKey) prefs.getString("pending_config_$sizeHint", null) else null)
+                    ?: prefs.getString("latest_config__${ownerKey}__$sizeHint", null)
+                    ?: (if (ownerKey == activeKey) prefs.getString("latest_config_$sizeHint", null) else null)
+                    ?: (if (ownerKey == activeKey) prefs.getString("latest_widget", null) else null)
                 if (!cfgJson.isNullOrBlank()) {
                     prefs.edit()
                         .putString("config_$appWidgetId", cfgJson)
                         .putString("size_$appWidgetId", sizeHint)
+                        .remove("pending_config__${ownerKey}__$sizeHint")
                         .remove("pending_config_$sizeHint")
                         .apply()
                 }
@@ -208,16 +262,22 @@ open class GlyphWidgetProvider : AppWidgetProvider() {
                 return
             }
 
+            val scopedPending = File(context.filesDir, "pending_widget__${ownerKey}__$sizeHint.png")
+            val scopedLatest = File(context.filesDir, "widget_latest__${ownerKey}__$sizeHint.png")
             val sizePending = File(context.filesDir, "pending_widget_$sizeHint.png")
             val genericPending = File(context.filesDir, "pending_widget.png")
             val sizeLatest = File(context.filesDir, "widget_latest_$sizeHint.png")
             val latestFile = File(context.filesDir, "widget_latest.png")
 
-            val source = listOf(sizePending, genericPending, sizeLatest, latestFile)
-                .firstOrNull { it.exists() }
+            val candidates = if (ownerKey == activeKey) {
+                listOf(scopedPending, sizePending, genericPending, scopedLatest, sizeLatest, latestFile)
+            } else {
+                listOf(scopedPending, scopedLatest)
+            }
+            val source = candidates.firstOrNull { it.exists() }
             if (source != null) {
                 source.copyTo(targetFile, overwrite = true)
-                if (source == sizePending || source == genericPending) {
+                if (source == scopedPending || source == sizePending || source == genericPending) {
                     source.delete()
                 }
                 prefs.edit().putBoolean("bound_$appWidgetId", true).apply()
@@ -423,13 +483,22 @@ open class GlyphWidgetProvider : AppWidgetProvider() {
             context: Context,
             appWidgetId: Int,
             sizeTag: String,
+            ownerKey: String,
+            activeKey: String,
             cfgJson: JSONObject?
         ): Bitmap? {
             return try {
                 val specificFile = File(context.filesDir, "widget_$appWidgetId.png")
+                val scopedLatest = File(context.filesDir, "widget_latest__${ownerKey}__$sizeTag.png")
                 val sizeLatest = File(context.filesDir, "widget_latest_$sizeTag.png")
                 val fallbackFile = File(context.filesDir, "widget_latest.png")
-                val chosen = listOf(specificFile, sizeLatest, fallbackFile).firstOrNull { it.exists() }
+                val chosen = when {
+                    specificFile.exists() -> specificFile
+                    scopedLatest.exists() -> scopedLatest
+                    ownerKey == activeKey && sizeLatest.exists() -> sizeLatest
+                    ownerKey == activeKey && fallbackFile.exists() -> fallbackFile
+                    else -> null
+                }
                 if (chosen != null) {
                     BitmapFactory.decodeFile(chosen.absolutePath)
                 } else {
@@ -829,15 +898,21 @@ open class GlyphWidgetProvider : AppWidgetProvider() {
             sizeTag: String
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
             val latestGeneric = prefs.getString("latest_widget", null)
-            val latestForSize = prefs.getString("latest_config_$sizeTag", null)
 
             for (appWidgetId in appWidgetIds) {
                 bindPendingToWidgetId(context, appWidgetId, sizeTag)
 
+                val ownerKey = prefs.getString("launcher_$appWidgetId", null) ?: activeKey
+                val scopedLatest = prefs.getString("latest_config__${ownerKey}__$sizeTag", null)
                 val cfgRaw = prefs.getString("config_$appWidgetId", null)
-                    ?: latestForSize
-                    ?: latestGeneric
+                    ?: scopedLatest
+                    ?: if (ownerKey == activeKey) {
+                        prefs.getString("latest_config_$sizeTag", null) ?: latestGeneric
+                    } else {
+                        null
+                    }
                 val cfgJson = try {
                     if (!cfgRaw.isNullOrBlank()) JSONObject(cfgRaw) else JSONObject()
                 } catch (_: Exception) {
@@ -921,7 +996,7 @@ open class GlyphWidgetProvider : AppWidgetProvider() {
                     appWidgetManager.updateAppWidget(appWidgetId, views)
                 } else {
                     val photoBitmap = if (type == "photo") {
-                        loadStaticPhotoBitmap(context, appWidgetId, effectiveSize, cfgJson)
+                        loadStaticPhotoBitmap(context, appWidgetId, effectiveSize, ownerKey, activeKey, cfgJson)
                     } else {
                         null
                     }

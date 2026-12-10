@@ -671,12 +671,11 @@ class GlyphBridge(
             val supportsPinShortcut = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
             val shortcutRateLimited = sm?.isRateLimitingActive == true
 
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
             val widgetMgr = AppWidgetManager.getInstance(context)
             val supportsPinWidget = widgetMgr.isRequestPinAppWidgetSupported
-            val iconWidgetCount = widgetMgr.getAppWidgetIds(
-                ComponentName(context, GlyphIconWidgetProvider::class.java)
-            ).size
-            val customWidgetCount = GlyphWidgetProvider.allWidgetIds(context).size
+            val iconWidgetCount = GlyphIconWidgetProvider.countWidgetsForLauncher(context, activeKey)
+            val customWidgetCount = GlyphWidgetProvider.countWidgetsForLauncher(context, activeKey)
 
             val lowerPkg = pkg.lowercase()
             val lowerLabel = label.lowercase()
@@ -695,10 +694,10 @@ class GlyphBridge(
                 lowerLabel.contains("lawnchair")
 
             val prefs = context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            val cellMinW = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MIN_W, 0)
-            val cellMinH = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MIN_H, 0)
-            val cellMaxW = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MAX_W, 0)
-            val cellMaxH = prefs.getInt(GlyphIconWidgetProvider.PREF_CELL_MAX_H, 0)
+            val cellMinW = GlyphIconWidgetProvider.getIntPref(prefs, GlyphIconWidgetProvider.PREF_CELL_MIN_W, activeKey, 0)
+            val cellMinH = GlyphIconWidgetProvider.getIntPref(prefs, GlyphIconWidgetProvider.PREF_CELL_MIN_H, activeKey, 0)
+            val cellMaxW = GlyphIconWidgetProvider.getIntPref(prefs, GlyphIconWidgetProvider.PREF_CELL_MAX_W, activeKey, 0)
+            val cellMaxH = GlyphIconWidgetProvider.getIntPref(prefs, GlyphIconWidgetProvider.PREF_CELL_MAX_H, activeKey, 0)
 
             val recommendedMode = when {
                 supportsPinShortcut && !supportsPinWidget && supportsIconPicker -> "icon_picker"
@@ -731,29 +730,62 @@ class GlyphBridge(
     @JavascriptInterface
     fun getLauncherWidgetConfig(): String {
         val prefs = context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+        val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
         return JSONObject().apply {
             put(
                 "iconScale",
-                prefs.getInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, GlyphIconWidgetProvider.DEFAULT_ICON_SCALE)
-                    .coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
+                GlyphIconWidgetProvider.getIntPref(
+                    prefs,
+                    GlyphIconWidgetProvider.PREF_ICON_SCALE,
+                    activeKey,
+                    GlyphIconWidgetProvider.DEFAULT_ICON_SCALE
+                ).coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
             )
             put(
                 "innerPaddingDp",
-                prefs.getInt(
+                GlyphIconWidgetProvider.getIntPref(
+                    prefs,
                     GlyphIconWidgetProvider.PREF_INNER_PADDING_DP,
+                    activeKey,
                     GlyphIconWidgetProvider.DEFAULT_INNER_PADDING_DP
                 ).coerceIn(0, 20)
             )
             put(
                 "verticalOffsetDp",
-                prefs.getInt(
+                GlyphIconWidgetProvider.getIntPref(
+                    prefs,
                     GlyphIconWidgetProvider.PREF_VERTICAL_OFFSET_DP,
+                    activeKey,
                     GlyphIconWidgetProvider.DEFAULT_VERTICAL_OFFSET_DP
                 ).coerceIn(-12, 12)
             )
-            put("cornerRadiusDp", prefs.getInt(GlyphIconWidgetProvider.PREF_CORNER_RADIUS_DP, 0).coerceIn(0, 28))
-            put("showLabel", prefs.getBoolean(GlyphIconWidgetProvider.PREF_SHOW_LABEL, true))
-            put("labelSizeSp", prefs.getInt(GlyphIconWidgetProvider.PREF_LABEL_SIZE_SP, 11).coerceIn(9, 14))
+            put(
+                "cornerRadiusDp",
+                GlyphIconWidgetProvider.getIntPref(
+                    prefs,
+                    GlyphIconWidgetProvider.PREF_CORNER_RADIUS_DP,
+                    activeKey,
+                    0
+                ).coerceIn(0, 28)
+            )
+            put(
+                "showLabel",
+                GlyphIconWidgetProvider.getBoolPref(
+                    prefs,
+                    GlyphIconWidgetProvider.PREF_SHOW_LABEL,
+                    activeKey,
+                    true
+                )
+            )
+            put(
+                "labelSizeSp",
+                GlyphIconWidgetProvider.getIntPref(
+                    prefs,
+                    GlyphIconWidgetProvider.PREF_LABEL_SIZE_SP,
+                    activeKey,
+                    11
+                ).coerceIn(9, 14)
+            )
         }.toString()
     }
 
@@ -761,32 +793,48 @@ class GlyphBridge(
     fun setLauncherWidgetConfig(configJson: String): Boolean {
         return try {
             val json = JSONObject(configJson)
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
             val editor = context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE).edit()
             if (json.has("iconScale")) {
                 editor.putInt(
-                    GlyphIconWidgetProvider.PREF_ICON_SCALE,
+                    GlyphIconWidgetProvider.launcherScopedKey(GlyphIconWidgetProvider.PREF_ICON_SCALE, activeKey),
                     json.optInt("iconScale", 100)
                         .coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
                 )
             }
             if (json.has("innerPaddingDp")) {
-                editor.putInt(GlyphIconWidgetProvider.PREF_INNER_PADDING_DP, json.optInt("innerPaddingDp", 0).coerceIn(0, 20))
+                editor.putInt(
+                    GlyphIconWidgetProvider.launcherScopedKey(GlyphIconWidgetProvider.PREF_INNER_PADDING_DP, activeKey),
+                    json.optInt("innerPaddingDp", 0).coerceIn(0, 20)
+                )
             }
             if (json.has("verticalOffsetDp")) {
-                editor.putInt(GlyphIconWidgetProvider.PREF_VERTICAL_OFFSET_DP, json.optInt("verticalOffsetDp", 0).coerceIn(-12, 12))
+                editor.putInt(
+                    GlyphIconWidgetProvider.launcherScopedKey(GlyphIconWidgetProvider.PREF_VERTICAL_OFFSET_DP, activeKey),
+                    json.optInt("verticalOffsetDp", 0).coerceIn(-12, 12)
+                )
             }
             if (json.has("cornerRadiusDp")) {
-                editor.putInt(GlyphIconWidgetProvider.PREF_CORNER_RADIUS_DP, json.optInt("cornerRadiusDp", 0).coerceIn(0, 28))
+                editor.putInt(
+                    GlyphIconWidgetProvider.launcherScopedKey(GlyphIconWidgetProvider.PREF_CORNER_RADIUS_DP, activeKey),
+                    json.optInt("cornerRadiusDp", 0).coerceIn(0, 28)
+                )
             }
             if (json.has("showLabel")) {
-                editor.putBoolean(GlyphIconWidgetProvider.PREF_SHOW_LABEL, json.optBoolean("showLabel", true))
+                editor.putBoolean(
+                    GlyphIconWidgetProvider.launcherScopedKey(GlyphIconWidgetProvider.PREF_SHOW_LABEL, activeKey),
+                    json.optBoolean("showLabel", true)
+                )
             }
             if (json.has("labelSizeSp")) {
-                editor.putInt(GlyphIconWidgetProvider.PREF_LABEL_SIZE_SP, json.optInt("labelSizeSp", 11).coerceIn(9, 14))
+                editor.putInt(
+                    GlyphIconWidgetProvider.launcherScopedKey(GlyphIconWidgetProvider.PREF_LABEL_SIZE_SP, activeKey),
+                    json.optInt("labelSizeSp", 11).coerceIn(9, 14)
+                )
             }
             editor.apply()
             mainHandler.post {
-                GlyphIconWidgetProvider.refreshAllWidgets(context)
+                GlyphIconWidgetProvider.refreshWidgetsForActiveLauncher(context)
             }
             true
         } catch (_: Exception) {
@@ -797,11 +845,11 @@ class GlyphBridge(
     @JavascriptInterface
     fun getBoundWidgetCount(kind: String): Int {
         return try {
-            val mgr = AppWidgetManager.getInstance(context)
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
             if (kind == "icon") {
-                mgr.getAppWidgetIds(ComponentName(context, GlyphIconWidgetProvider::class.java)).size
+                GlyphIconWidgetProvider.countWidgetsForLauncher(context, activeKey)
             } else {
-                GlyphWidgetProvider.allWidgetIds(context).size
+                GlyphWidgetProvider.countWidgetsForLauncher(context, activeKey)
             }
         } catch (_: Exception) {
             0
@@ -981,9 +1029,8 @@ class GlyphBridge(
         val statusObj = JSONObject()
         return try {
             val mgr = AppWidgetManager.getInstance(context)
-            val beforeCount = mgr.getAppWidgetIds(
-                ComponentName(context, GlyphIconWidgetProvider::class.java)
-            ).size
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
+            val beforeCount = GlyphIconWidgetProvider.countWidgetsForLauncher(context, activeKey)
 
             val json = JSONObject(payloadJson)
             val pkg = json.getString("packageName")
@@ -1002,11 +1049,15 @@ class GlyphBridge(
 
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            File(context.filesDir, "pending_icon_widget.png").writeBytes(out.toByteArray())
+            val pngBytes = out.toByteArray()
+            File(context.filesDir, "pending_icon_widget__$activeKey.png").writeBytes(pngBytes)
+            File(context.filesDir, "pending_icon_widget.png").writeBytes(pngBytes)
             bitmap.recycle()
 
             context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
+                .putString("pending_pkg__$activeKey", pkg)
+                .putString("pending_label__$activeKey", label)
                 .putString("pending_pkg", pkg)
                 .putString("pending_label", label)
                 .apply()
@@ -1085,23 +1136,29 @@ class GlyphBridge(
 
     @JavascriptInterface
     fun getIconWidgetScale(): Int {
-        return context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, GlyphIconWidgetProvider.DEFAULT_ICON_SCALE)
-            .coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
+        val prefs = context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+        val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
+        return GlyphIconWidgetProvider.getIntPref(
+            prefs,
+            GlyphIconWidgetProvider.PREF_ICON_SCALE,
+            activeKey,
+            GlyphIconWidgetProvider.DEFAULT_ICON_SCALE
+        ).coerceIn(GlyphIconWidgetProvider.MIN_ICON_SCALE, GlyphIconWidgetProvider.MAX_ICON_SCALE)
     }
 
     @JavascriptInterface
     fun setIconWidgetScale(scalePercent: Int): Boolean {
+        val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
         val clamped = scalePercent.coerceIn(
             GlyphIconWidgetProvider.MIN_ICON_SCALE,
             GlyphIconWidgetProvider.MAX_ICON_SCALE
         )
         context.getSharedPreferences(GlyphIconWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putInt(GlyphIconWidgetProvider.PREF_ICON_SCALE, clamped)
+            .putInt(GlyphIconWidgetProvider.launcherScopedKey(GlyphIconWidgetProvider.PREF_ICON_SCALE, activeKey), clamped)
             .apply()
         mainHandler.post {
-            GlyphIconWidgetProvider.refreshAllWidgets(context)
+            GlyphIconWidgetProvider.refreshWidgetsForActiveLauncher(context)
         }
         return true
     }
@@ -1111,7 +1168,8 @@ class GlyphBridge(
         val statusObj = JSONObject()
         return try {
             val mgr = AppWidgetManager.getInstance(context)
-            val beforeCount = GlyphWidgetProvider.allWidgetIds(context).size
+            val activeKey = GlyphIconWidgetProvider.activeLauncherKey(context)
+            val beforeCount = GlyphWidgetProvider.countWidgetsForLauncher(context, activeKey)
 
             val json = JSONObject(payloadJson)
             val size = json.optString("size", "2x2").ifBlank { "2x2" }
@@ -1125,6 +1183,8 @@ class GlyphBridge(
                     val out = ByteArrayOutputStream()
                     safeBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
                     val pngBytes = out.toByteArray()
+                    File(context.filesDir, "pending_widget__${activeKey}__$size.png").writeBytes(pngBytes)
+                    File(context.filesDir, "widget_latest__${activeKey}__$size.png").writeBytes(pngBytes)
                     File(context.filesDir, "pending_widget_$size.png").writeBytes(pngBytes)
                     File(context.filesDir, "pending_widget.png").writeBytes(pngBytes)
                     File(context.filesDir, "widget_latest_$size.png").writeBytes(pngBytes)
@@ -1135,6 +1195,8 @@ class GlyphBridge(
 
             context.getSharedPreferences(GlyphWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
+                .putString("pending_config__${activeKey}__$size", payloadJson)
+                .putString("latest_config__${activeKey}__$size", payloadJson)
                 .putString("pending_config_$size", payloadJson)
                 .putString("latest_config_$size", payloadJson)
                 .putString("latest_widget", payloadJson)

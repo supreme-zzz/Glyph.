@@ -67,6 +67,7 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
         for (id in appWidgetIds) {
             prefs.remove("pkg_$id")
             prefs.remove("label_$id")
+            prefs.remove("launcher_$id")
             File(context.filesDir, "icon_widget_$id.png").delete()
         }
         prefs.apply()
@@ -93,7 +94,64 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
         const val MIN_ICON_SCALE = 50
         const val MAX_ICON_SCALE = 130
 
-        fun saveMeasuredOptions(context: Context, options: Bundle?) {
+        fun activeLauncherKey(context: Context): String {
+            return try {
+                val pm = context.packageManager
+                val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                val resolved = pm.resolveActivity(homeIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                val rawPkg = resolved?.activityInfo?.packageName.orEmpty()
+                if (rawPkg.isBlank() || rawPkg == "android" || rawPkg == "com.android.internal.app") {
+                    "default"
+                } else {
+                    rawPkg.replace(Regex("[^A-Za-z0-9_]"), "_")
+                }
+            } catch (_: Exception) {
+                "default"
+            }
+        }
+
+        fun launcherScopedKey(baseKey: String, launcherKey: String): String = "${baseKey}__$launcherKey"
+
+        fun getIntPref(
+            prefs: android.content.SharedPreferences,
+            baseKey: String,
+            launcherKey: String,
+            defaultValue: Int
+        ): Int {
+            val scoped = launcherScopedKey(baseKey, launcherKey)
+            return if (prefs.contains(scoped)) {
+                prefs.getInt(scoped, defaultValue)
+            } else {
+                prefs.getInt(baseKey, defaultValue)
+            }
+        }
+
+        fun getBoolPref(
+            prefs: android.content.SharedPreferences,
+            baseKey: String,
+            launcherKey: String,
+            defaultValue: Boolean
+        ): Boolean {
+            val scoped = launcherScopedKey(baseKey, launcherKey)
+            return if (prefs.contains(scoped)) {
+                prefs.getBoolean(scoped, defaultValue)
+            } else {
+                prefs.getBoolean(baseKey, defaultValue)
+            }
+        }
+
+        fun countWidgetsForLauncher(context: Context, launcherKey: String): Int {
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(ComponentName(context, GlyphIconWidgetProvider::class.java))
+            if (ids.isEmpty()) return 0
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return ids.count { id ->
+                val stored = prefs.getString("launcher_$id", null)
+                stored == null || stored == launcherKey
+            }
+        }
+
+        fun saveMeasuredOptions(context: Context, options: Bundle?, launcherKeyOverride: String? = null) {
             if (options == null) return
             val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
             val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
@@ -101,8 +159,13 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
             val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
             if (minW <= 0 && minH <= 0) return
 
+            val key = launcherKeyOverride ?: activeLauncherKey(context)
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
+                .putInt(launcherScopedKey(PREF_CELL_MIN_W, key), minW)
+                .putInt(launcherScopedKey(PREF_CELL_MIN_H, key), minH)
+                .putInt(launcherScopedKey(PREF_CELL_MAX_W, key), maxW)
+                .putInt(launcherScopedKey(PREF_CELL_MAX_H, key), maxH)
                 .putInt(PREF_CELL_MIN_W, minW)
                 .putInt(PREF_CELL_MIN_H, minH)
                 .putInt(PREF_CELL_MAX_W, maxW)
@@ -110,33 +173,65 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
                 .apply()
         }
 
-        fun refreshAllWidgets(context: Context) {
+        fun refreshWidgetsForActiveLauncher(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, GlyphIconWidgetProvider::class.java))
-            if (ids.isNotEmpty()) {
-                saveMeasuredOptions(context, mgr.getAppWidgetOptions(ids.last()))
-                updateIconWidgets(context, mgr, ids)
+            if (ids.isEmpty()) return
+            val activeKey = activeLauncherKey(context)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val matching = ids.filter { id ->
+                val owner = prefs.getString("launcher_$id", null)
+                owner == null || owner == activeKey
+            }.toIntArray()
+            if (matching.isNotEmpty()) {
+                saveMeasuredOptions(context, mgr.getAppWidgetOptions(matching.last()), activeKey)
+                updateIconWidgets(context, mgr, matching)
             }
+        }
+
+        fun refreshAllWidgets(context: Context) {
+            refreshWidgetsForActiveLauncher(context)
         }
 
         private fun bindPendingToWidgetId(context: Context, appWidgetId: Int) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val targetFile = File(context.filesDir, "icon_widget_$appWidgetId.png")
-            if (prefs.contains("pkg_$appWidgetId") && targetFile.exists()) return
+            val activeKey = activeLauncherKey(context)
+            val ownerKey = prefs.getString("launcher_$appWidgetId", null) ?: activeKey
+
+            if (!prefs.contains("launcher_$appWidgetId")) {
+                prefs.edit().putString("launcher_$appWidgetId", ownerKey).apply()
+            }
+
+            if ((prefs.contains("pkg_$appWidgetId") && targetFile.exists()) || targetFile.exists()) {
+                return
+            }
 
             val editor = prefs.edit()
-            val pendingPkg = prefs.getString("pending_pkg", null)
+            val pendingPkg = prefs.getString("pending_pkg__$ownerKey", null)
+                ?: if (ownerKey == activeKey) prefs.getString("pending_pkg", null) else null
             if (!pendingPkg.isNullOrBlank()) {
-                editor.putString("pkg_$appWidgetId", pendingPkg).remove("pending_pkg")
+                editor.putString("pkg_$appWidgetId", pendingPkg)
+                    .remove("pending_pkg__$ownerKey")
+                    .remove("pending_pkg")
             }
-            val pendingLabel = prefs.getString("pending_label", null)
+            val pendingLabel = prefs.getString("pending_label__$ownerKey", null)
+                ?: if (ownerKey == activeKey) prefs.getString("pending_label", null) else null
             if (!pendingLabel.isNullOrBlank()) {
-                editor.putString("label_$appWidgetId", pendingLabel).remove("pending_label")
+                editor.putString("label_$appWidgetId", pendingLabel)
+                    .remove("pending_label__$ownerKey")
+                    .remove("pending_label")
             }
             editor.apply()
 
-            val pendingFile = File(context.filesDir, "pending_icon_widget.png")
-            if (pendingFile.exists() && !targetFile.exists()) {
+            val scopedPendingFile = File(context.filesDir, "pending_icon_widget__$ownerKey.png")
+            val genericPendingFile = File(context.filesDir, "pending_icon_widget.png")
+            val pendingFile = when {
+                scopedPendingFile.exists() -> scopedPendingFile
+                ownerKey == activeKey && genericPendingFile.exists() -> genericPendingFile
+                else -> null
+            }
+            if (pendingFile != null && !targetFile.exists()) {
                 pendingFile.copyTo(targetFile, overwrite = true)
                 pendingFile.delete()
             }
@@ -161,14 +256,21 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
         private fun loadWidgetBitmap(
             context: Context,
             appWidgetId: Int,
+            ownerKey: String,
+            activeKey: String,
             scalePct: Int,
             cornerRadiusDp: Int
         ): Bitmap? {
             return try {
                 val specific = File(context.filesDir, "icon_widget_$appWidgetId.png")
-                val fallback = File(context.filesDir, "pending_icon_widget.png")
-                val file = if (specific.exists()) specific else fallback
-                if (!file.exists()) return null
+                val scopedPending = File(context.filesDir, "pending_icon_widget__$ownerKey.png")
+                val genericPending = File(context.filesDir, "pending_icon_widget.png")
+                val file = when {
+                    specific.exists() -> specific
+                    scopedPending.exists() -> scopedPending
+                    ownerKey == activeKey && genericPending.exists() -> genericPending
+                    else -> return null
+                }
                 var bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return null
 
                 if (scalePct > 100 && bitmap.width >= 32 && bitmap.height >= 32) {
@@ -199,32 +301,41 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val scalePct = prefs.getInt(PREF_ICON_SCALE, DEFAULT_ICON_SCALE)
-                .coerceIn(MIN_ICON_SCALE, MAX_ICON_SCALE)
-            val innerPaddingDp = prefs.getInt(PREF_INNER_PADDING_DP, DEFAULT_INNER_PADDING_DP).coerceIn(0, 20)
-            val verticalOffsetDp = prefs.getInt(PREF_VERTICAL_OFFSET_DP, DEFAULT_VERTICAL_OFFSET_DP).coerceIn(-12, 12)
-            val cornerRadiusDp = prefs.getInt(PREF_CORNER_RADIUS_DP, 0).coerceIn(0, 28)
-            val showLabel = prefs.getBoolean(PREF_SHOW_LABEL, true)
-            val labelSizeSp = prefs.getInt(PREF_LABEL_SIZE_SP, 11).coerceIn(9, 14)
-
+            val activeKey = activeLauncherKey(context)
             val density = context.resources.displayMetrics.density
-            val scalePadDp = if (scalePct < 100) (100 - scalePct) * 0.38f else 0f
-            val sidePadDp = scalePadDp + innerPaddingDp
-            val baseVertPadDp = (scalePadDp * 0.85f) + innerPaddingDp
-            val extraTopDp = if (verticalOffsetDp > 0) verticalOffsetDp.toFloat() else 0f
-            val extraBottomDp = if (verticalOffsetDp < 0) (-verticalOffsetDp).toFloat() else 0f
-
-            val sidePadPx = (sidePadDp * density).toInt().coerceAtLeast(0)
-            val topPadPx = ((baseVertPadDp + extraTopDp) * density).toInt().coerceAtLeast(0)
-            val bottomPadPx = ((baseVertPadDp + extraBottomDp) * density).toInt().coerceAtLeast(0)
 
             for (appWidgetId in appWidgetIds) {
                 bindPendingToWidgetId(context, appWidgetId)
 
+                val ownerKey = prefs.getString("launcher_$appWidgetId", null) ?: activeKey
+                val scalePct = getIntPref(prefs, PREF_ICON_SCALE, ownerKey, DEFAULT_ICON_SCALE)
+                    .coerceIn(MIN_ICON_SCALE, MAX_ICON_SCALE)
+                val innerPaddingDp = getIntPref(prefs, PREF_INNER_PADDING_DP, ownerKey, DEFAULT_INNER_PADDING_DP)
+                    .coerceIn(0, 20)
+                val verticalOffsetDp = getIntPref(prefs, PREF_VERTICAL_OFFSET_DP, ownerKey, DEFAULT_VERTICAL_OFFSET_DP)
+                    .coerceIn(-12, 12)
+                val cornerRadiusDp = getIntPref(prefs, PREF_CORNER_RADIUS_DP, ownerKey, 0)
+                    .coerceIn(0, 28)
+                val showLabel = getBoolPref(prefs, PREF_SHOW_LABEL, ownerKey, true)
+                val labelSizeSp = getIntPref(prefs, PREF_LABEL_SIZE_SP, ownerKey, 11)
+                    .coerceIn(9, 14)
+
+                val scalePadDp = if (scalePct < 100) (100 - scalePct) * 0.38f else 0f
+                val sidePadDp = scalePadDp + innerPaddingDp
+                val baseVertPadDp = (scalePadDp * 0.85f) + innerPaddingDp
+                val extraTopDp = if (verticalOffsetDp > 0) verticalOffsetDp.toFloat() else 0f
+                val extraBottomDp = if (verticalOffsetDp < 0) (-verticalOffsetDp).toFloat() else 0f
+
+                val sidePadPx = (sidePadDp * density).toInt().coerceAtLeast(0)
+                val topPadPx = ((baseVertPadDp + extraTopDp) * density).toInt().coerceAtLeast(0)
+                val bottomPadPx = ((baseVertPadDp + extraBottomDp) * density).toInt().coerceAtLeast(0)
+
                 val pkg = prefs.getString("pkg_$appWidgetId", null)
-                    ?: prefs.getString("pending_pkg", null)
+                    ?: prefs.getString("pending_pkg__$ownerKey", null)
+                    ?: if (ownerKey == activeKey) prefs.getString("pending_pkg", null) else null
                 val label = prefs.getString("label_$appWidgetId", null)
-                    ?: prefs.getString("pending_label", null)
+                    ?: prefs.getString("pending_label__$ownerKey", null)
+                    ?: if (ownerKey == activeKey) prefs.getString("pending_label", null) else null
                     ?: ""
 
                 val launchIntent = if (!pkg.isNullOrBlank()) {
@@ -247,7 +358,7 @@ class GlyphIconWidgetProvider : AppWidgetProvider() {
 
                 val views = RemoteViews(context.packageName, R.layout.glyph_icon_widget_layout)
                 views.setViewPadding(R.id.glyph_icon_widget_image, sidePadPx, topPadPx, sidePadPx, bottomPadPx)
-                val bitmap = loadWidgetBitmap(context, appWidgetId, scalePct, cornerRadiusDp)
+                val bitmap = loadWidgetBitmap(context, appWidgetId, ownerKey, activeKey, scalePct, cornerRadiusDp)
                 if (bitmap != null) {
                     views.setImageViewBitmap(R.id.glyph_icon_widget_image, bitmap)
                 }

@@ -351,7 +351,7 @@ open class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             GlyphBridge.notifyHostFocused()
-            GlyphWidgetProvider.refreshAllWidgets(this)
+            GlyphWidgetProvider.refreshWidgetsForActiveLauncher(this)
         }
     }
 

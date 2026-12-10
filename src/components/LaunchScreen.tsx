@@ -180,7 +180,12 @@ export function LaunchScreen({
     }
     const onFocus = () => {
       const updated = scanActiveLauncher();
-      if (updated) setScanResult(updated);
+      if (updated) {
+        setScanResult(updated);
+        const matched = matchLauncherPresetId(updated.packageName, updated.label);
+        if (matched) setActivePresetId(matched);
+      }
+      setCalibration(getLauncherCalibration());
     };
     window.addEventListener('glyph-host-focus', onFocus);
     window.addEventListener('focus', onFocus);
@@ -469,7 +474,7 @@ export function LaunchScreen({
           </div>
 
           <p className="mt-1 text-[13px] text-zinc-400">
-            Updates all placed 1×1 Glyph icon widgets live so they align cleanly with your launcher’s system icons.
+            Saved separately for {detectedName}—updates placed 1×1 Glyph icons in this launcher without changing other launchers.
           </p>
 
           {/* Launcher Profile Presets */}
